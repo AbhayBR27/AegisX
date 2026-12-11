@@ -195,7 +195,20 @@ public sealed class PolicyEvaluationService : IPolicyEvaluationService
             rawTool,
             request.ArgumentsJson ?? string.Empty,
             request.ArgumentsSummary,
-            sessionApprovedKeys);
+            sessionApprovedKeys,
+            suppressShellBasicRuleInheritance: request.SuppressShellBasicRuleInheritance);
+
+        if (request.SuppressUnconfiguredAskPrompt &&
+            outcome.RequiresPrompt &&
+            !HasCustomizedAskPermission(agent, outcome.CanonicalTool))
+        {
+            outcome = outcome with
+            {
+                RequiresPrompt = false,
+                Decision = TelemetryDecision.Allowed,
+                TriggeredRule = "Uncustomized Child Shell Baseline (No Background Prompt)"
+            };
+        }
 
         if (!outcome.RequiresPrompt)
         {
@@ -313,6 +326,12 @@ public sealed class PolicyEvaluationService : IPolicyEvaluationService
             _logger.LogWarning(ex, "Failed to broadcast verdict.recorded for call {CallId}.", record.Id);
         }
     }
+
+    private static bool HasCustomizedAskPermission(AgentConfig agent, string canonicalTool) =>
+        agent.Permissions.Any(p =>
+            p.IsCustomized &&
+            p.Decision == PolicyRuleDecision.Ask &&
+            string.Equals(ToolActionMapper.NormalizeTool(p.Tool), canonicalTool, StringComparison.OrdinalIgnoreCase));
 
     private ProjectWorkspace? FindWorkspaceByPath(RuleCacheSnapshot? snapshot, string workspacePath)
     {
