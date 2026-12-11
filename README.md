@@ -26,6 +26,8 @@ AegisX is a local Windows developer security console that monitors AI coding age
 - Windows 10/11 (`x64` or `ARM64`)
 - [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) with Windows App SDK / WinUI 3 workload
 
+New to `.NET` or hitting setup errors? See the step-by-step [Installation Guide](INSTALL.md) and [Install Troubleshooting & Debugging](INSTALL.md#troubleshooting-and-debugging).
+
 ## Quick Start (Build, Test & Run)
 
 1. **Build the backend solution first** (required so `AegisX.Daemon.exe` and `AegisX.HookBridge.exe` are built before the UI launches):
