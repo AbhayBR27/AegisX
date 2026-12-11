@@ -26,22 +26,41 @@ AegisX is a local Windows developer security console that monitors AI coding age
 - Windows 10/11 (`x64` or `ARM64`)
 - [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) with Windows App SDK / WinUI 3 workload
 
-## Quick Start
+## Quick Start (Build, Test & Run)
 
-1. **Build the backend solution:**
+1. **Build the backend solution first** (required so `AegisX.Daemon.exe` and `AegisX.HookBridge.exe` are built before the UI launches):
    ```powershell
    dotnet build backend/AegisX.Backend.sln
    ```
 
-2. **Run backend security & integration tests:**
-   ```powershell
-   dotnet test backend/AegisX.Backend.sln
-   ```
-
-3. **Build the WinUI 3 desktop console:**
+2. **Build the WinUI 3 desktop console:**
    ```powershell
    dotnet build AegisX.sln -p:Platform=x64 -c Debug
    ```
 
-4. **Configure MCP clients (optional):**
+3. **Run the app:**
+   - **Recommended (auto-starts `AegisX.Daemon` automatically):**
+     ```powershell
+     .\bin\x64\Debug\net8.0-windows10.0.22621.0\AegisX.exe
+     ```
+     Or launch `AegisX.sln` in Visual Studio (`x64` / `Debug`) with `F5`, or run via CLI:
+     ```powershell
+     dotnet run --project AegisX.csproj -p:Platform=x64 -c Debug
+     ```
+     `DaemonLifecycleService` automatically locates and starts the freshest `AegisX.Daemon.exe` over `\\.\pipe\aegisx-mcp` and shuts it down cleanly when the console exits.
+
+   - **Optional (run `AegisX.Daemon` with live console logs in a separate terminal):**
+     ```powershell
+     dotnet run --project backend/AegisX.Daemon -- --console-log
+     ```
+     Then launch `AegisX.exe`; the desktop console detects and attaches to the running daemon instance.
+
+4. **Run backend security & integration tests (optional):**
+   ```powershell
+   dotnet test backend/AegisX.Backend.sln
+   ```
+
+5. **Configure MCP clients (optional):**
    See [mcp-client.example.json](backend/config/mcp-client.example.json) and [BACKEND_ARCHITECTURE.md](backend/BACKEND_ARCHITECTURE.md) for wrapping downstream MCP servers with `AegisX.McpProxy.exe`.
+
+Runtime state (encrypted guardrail vault, SQLite telemetry database, and logs) is stored per user under `%LOCALAPPDATA%\AegisX`.
