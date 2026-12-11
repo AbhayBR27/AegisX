@@ -1,3 +1,47 @@
 # AegisX
-Aegis - MCP Security Guard.
-Aegis is a local security tool that protects MCP-based AI agents from unsafe or unauthorized actions.
+
+AegisX is a local Windows developer security console that monitors AI coding agents in real time and enforces fail-closed workspace guardrails over Named Pipe IPC, MCP stdio interception, and pre-tool-use hooks.
+
+## Key Features
+
+- **Real-Time Agent Discovery:** Detects running `Agentic IDE`, `Agentic App`, and `Agentic CLI` processes via Windows PEB, command-line, open-handle, and TCP attribution, folding child wrappers and MCP servers into clean agent sessions.
+- **Attach Guard & Basic Rules:** Per-workspace master guard toggle plus fast Allow/Block read guardrails (`read_file`, `list_directory`, `search_file`) synchronized cleanly across `.agent-rules/`.
+- **Per-Agent & Pre-Execution Controls:** Tool permissions, path jail rules, shell command checks, CLI execution modes (`Allow`, `Ask User`, `Block`) with interactive Windows Toast notifications, and tool interception via `AegisX.McpProxy` and `AegisX.HookBridge`.
+- **Tamper-Protected Guardrail Storage:** DPAPI + AES-GCM/HMAC-protected policy snapshots with fail-closed fallback, `FrozenDictionary` hot-path evaluation, and asynchronous SQLite WAL audit logging stored under `%LOCALAPPDATA%\AegisX`.
+
+## Architecture
+
+| Component | Target | Responsibility |
+| --- | --- | --- |
+| `AegisX` (Root WinUI 3 App) | `net8.0-windows10.0.22621.0` | Desktop security console (Dashboard, Agent Monitor, Projects & Rules, Settings) and Windows Toast approvals |
+| `AegisX.Core` | `net8.0` | Shared domain models, `PolicyEngine`, `ToolActionMapper`, and DPAPI/HMAC `SecureGuardrailStore` |
+| `AegisX.Proxy` | `net8.0` | Windows Job Object process containment (`JobObjectHost`) |
+| `backend/AegisX.Daemon` | `net8.0-windows` | Local security service hosting User-SID ACL Named Pipe IPC (`\\.\pipe\aegisx-mcp`), PEB discovery, policy evaluation, CLI guard, and SQLite telemetry |
+| `backend/AegisX.McpProxy` | `net8.0-windows` | Fail-closed MCP stdio proxy intercepting downstream MCP tool calls and inspecting suspicious/rug-pull descriptors |
+| `backend/AegisX.HookBridge` | `net8.0-windows` | Lightweight pre-invocation and pre-tool-use hook bridge for AI CLI and IDE agents |
+| `backend/AegisX.Backend.Tests` | `net8.0-windows` | xUnit security, policy, IPC, pre-execution, and MCP proxy test suite |
+
+## Prerequisites
+
+- Windows 10/11 (`x64` or `ARM64`)
+- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) with Windows App SDK / WinUI 3 workload
+
+## Quick Start
+
+1. **Build the backend solution:**
+   ```powershell
+   dotnet build backend/AegisX.Backend.sln
+   ```
+
+2. **Run backend security & integration tests:**
+   ```powershell
+   dotnet test backend/AegisX.Backend.sln
+   ```
+
+3. **Build the WinUI 3 desktop console:**
+   ```powershell
+   dotnet build AegisX.sln -p:Platform=x64 -c Debug
+   ```
+
+4. **Configure MCP clients (optional):**
+   See [mcp-client.example.json](backend/config/mcp-client.example.json) and [BACKEND_ARCHITECTURE.md](backend/BACKEND_ARCHITECTURE.md) for wrapping downstream MCP servers with `AegisX.McpProxy.exe`.
