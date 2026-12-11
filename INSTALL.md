@@ -28,15 +28,13 @@ dotnet --info
 
 You should see `.NET SDK 8.0.x` in the output.
 
-## 2. Install Windows SDK / Build Tools (For the WinUI 3 UI)
+## 2. Visual Studio / Build Tools (Optional)
 
-The desktop console (`AegisX.sln`) uses WinUI 3 targeting `net8.0-windows10.0.22621.0`.
+You **do not need Visual Studio** to build or run AegisX—the `.NET 8 SDK` handles everything from the terminal using NuGet-restored packages (`Microsoft.WindowsAppSDK` and `Microsoft.Windows.SDK.BuildTools`).
 
-- Install **Visual Studio 2022** (or **Visual Studio Build Tools**) and select:
-  - **.NET Desktop Development**
-  - **Windows application development** (or **Windows 11 SDK 10.0.22621.0+**)
-
-> Note: Building only the backend (`backend/AegisX.Backend.sln`) only requires `.NET 8 SDK`.
+Install **Visual Studio 2022** (or **Visual Studio Build Tools**) **only if** you want to debug in the IDE with `F5`, or if `dotnet build AegisX.sln` reports missing Windows SDK components:
+- **.NET Desktop Development**
+- **Windows application development** (or **Windows 11 SDK 10.0.22621.0+**)
 
 ## 3. Build & Run AegisX
 
