@@ -1,0 +1,101 @@
+<ContentDialog
+    x:Class="AegisX.Views.ApprovalDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{ThemeResource AegisSurfaceBrush}"
+    Foreground="{ThemeResource AegisTextBrush}"
+    BorderBrush="{ThemeResource OutlineVariantBrush}"
+    BorderThickness="1"
+    CornerRadius="12">
+
+    <ContentDialog.Resources>
+        <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="Transparent" />
+    </ContentDialog.Resources>
+
+    <StackPanel Width="460" Spacing="16" KeyDown="OnDialogKeyDown">
+        <!-- Header with Amber Shield Icon -->
+        <Border Padding="0,0,0,14" BorderBrush="{ThemeResource AegisBorderBrush}" BorderThickness="0,0,0,1">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0"
+                        Width="36" Height="36"
+                        CornerRadius="8"
+                        Background="{ThemeResource AskContainerBrush}"
+                        BorderBrush="{ThemeResource AegisBorderBrush}"
+                        BorderThickness="1">
+                    <FontIcon Glyph="&#xEA18;" FontSize="16" Foreground="{ThemeResource OnAskContainerBrush}" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="Agent Tool Approval Required" Style="{StaticResource TitleMdStyle}" />
+                    <TextBlock Text="Policy requires explicit confirmation before execution"
+                               Style="{StaticResource BodySmStyle}"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Metadata Row -->
+        <Border CornerRadius="8"
+                Background="{ThemeResource SurfaceContainerLowBrush}"
+                BorderBrush="{ThemeResource AegisBorderBrush}"
+                BorderThickness="1"
+                Padding="12,10">
+            <StackPanel Spacing="6">
+                <TextBlock FontFamily="{StaticResource AegisSansFont}" FontSize="12" Foreground="{ThemeResource OnSurfaceVariantBrush}" TextWrapping="Wrap">
+                    <Run Text="Project: " /><Run Text="{x:Bind Request.ProjectName}" FontWeight="SemiBold" Foreground="{ThemeResource AegisTextBrush}" />
+                    <Run Text="  •  Agent: " /><Run Text="{x:Bind Request.AgentName}" FontWeight="SemiBold" Foreground="{ThemeResource AegisTextBrush}" />
+                    <Run Text="  •  Tool: " /><Run Text="{x:Bind Request.Tool}" FontFamily="{StaticResource AegisMonoFont}" Foreground="{ThemeResource AegisTextBrush}" />
+                </TextBlock>
+                <TextBlock Text="{x:Bind Request.TriggeredRule}"
+                           Style="{StaticResource BodySmStyle}"
+                           TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <!-- Recessed Monospace Command Box -->
+        <StackPanel Spacing="6">
+            <TextBlock Text="COMMAND / ARGUMENTS" Style="{StaticResource LabelSmStyle}" />
+            <Border CornerRadius="8"
+                    Background="{ThemeResource SurfaceContainerLowBrush}"
+                    BorderBrush="{ThemeResource AegisBorderBrush}"
+                    BorderThickness="1"
+                    Padding="12">
+                <TextBlock Text="{x:Bind Request.Arguments}"
+                           Style="{StaticResource MonoMdStyle}"
+                           Foreground="{ThemeResource OnSurfaceContainerLowBrush}"
+                           TextWrapping="Wrap"
+                           IsTextSelectionEnabled="True" />
+            </Border>
+        </StackPanel>
+
+        <!-- Custom Modern Action Footer -->
+        <Border Padding="0,16,0,0" BorderBrush="{ThemeResource AegisBorderBrush}" BorderThickness="0,1,0,0">
+            <Grid>
+                <Button HorizontalAlignment="Left"
+                        Style="{StaticResource AegisDialogDestructiveButtonStyle}"
+                        Click="OnDenyClick">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE711;" FontSize="12" />
+                        <TextBlock Text="Deny" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+                    <Button Content="Allow for Session"
+                            Style="{StaticResource AegisDialogSecondaryButtonStyle}"
+                            Click="OnAllowSessionClick" />
+                    <Button Style="{StaticResource AegisDialogPrimaryButtonStyle}"
+                            Click="OnAllowOnceClick">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE8FB;" FontSize="13" />
+                            <TextBlock Text="Allow Once" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </StackPanel>
+</ContentDialog>
