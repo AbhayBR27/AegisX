@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>AegisX.Backend.Tests</RootNamespace>
+    <AssemblyName>AegisX.Backend.Tests</AssemblyName>
+    <ErrorOnDuplicatePublishOutputFiles>false</ErrorOnDuplicatePublishOutputFiles>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\AegisX.Core\AegisX.Core.csproj" />
+    <ProjectReference Include="..\..\AegisX.Proxy\AegisX.Proxy.csproj" />
+    <ProjectReference Include="..\AegisX.Daemon\AegisX.Daemon.csproj" />
+    <ProjectReference Include="..\AegisX.McpProxy\AegisX.McpProxy.csproj" Aliases="McpProxy" />
+    <ProjectReference Include="..\AegisX.HookBridge\AegisX.HookBridge.csproj" Aliases="HookBridge" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <Target Name="ExcludeMcpProxyAppSettings" AfterTargets="GetCopyToOutputDirectoryItems">
+    <ItemGroup>
+      <_SourceItemsToCopyToOutputDirectory Remove="@(_SourceItemsToCopyToOutputDirectory)" Condition="'%(TargetPath)' == 'appsettings.json' and $([System.String]::new('%(FullPath)').Contains('AegisX.McpProxy'))" />
+      <_SourceItemsToCopyToOutputDirectoryAlways Remove="@(_SourceItemsToCopyToOutputDirectoryAlways)" Condition="'%(TargetPath)' == 'appsettings.json' and $([System.String]::new('%(FullPath)').Contains('AegisX.McpProxy'))" />
+    </ItemGroup>
+  </Target>
+</Project>
