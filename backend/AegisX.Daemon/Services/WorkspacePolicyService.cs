@@ -30,6 +30,8 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
     private readonly WorkspaceClassFolderSyncService? _classFolderSync;
     private readonly IProjectFolderGuardWatcher? _folderGuardWatcher;
     private readonly ICliExecutionGuardService? _cliExecutionGuard;
+    private readonly IWorkspaceOsGuard? _osGuard;
+    private readonly IAgentShimService? _agentShimService;
 
     public WorkspacePolicyService(
         IWorkspaceGuardrailStore guardrailStore,
@@ -47,7 +49,9 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         McpConfigWrapperService? mcpWrapper = null,
         IProjectFolderGuardWatcher? folderGuardWatcher = null,
         ICliExecutionGuardService? cliExecutionGuard = null,
-        WorkspaceClassFolderSyncService? classFolderSync = null)
+        WorkspaceClassFolderSyncService? classFolderSync = null,
+        IWorkspaceOsGuard? osGuard = null,
+        IAgentShimService? agentShimService = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _guardrailStore = guardrailStore ?? throw new ArgumentNullException(nameof(guardrailStore));
@@ -66,6 +70,8 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         _classFolderSync = classFolderSync;
         _folderGuardWatcher = folderGuardWatcher;
         _cliExecutionGuard = cliExecutionGuard;
+        _osGuard = osGuard;
+        _agentShimService = agentShimService;
     }
 
     public async Task<StateSnapshotDto> GetStateSnapshotAsync(CancellationToken ct = default)
@@ -136,9 +142,11 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         await _mutationLock.WaitAsync(ct).ConfigureAwait(false);
         string? createdWorkspaceId = null;
         string? createdAgentId = null;
+        string? createdWorkspacePath = null;
         try
         {
             var canonicalPath = CanonicalizeWorkspacePath(trimmedPath);
+            createdWorkspacePath = canonicalPath;
             var normalizedCandidate = PolicyEngine.NormalizeWindowsPath(canonicalPath);
             var existing = _guardrailStore.LoadAllWorkspaces();
             if (existing.Any(w => string.Equals(PolicyEngine.NormalizeWindowsPath(w.Path), normalizedCandidate, StringComparison.Ordinal)))
@@ -174,6 +182,14 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
                 await _boundaryRepository.UpsertWorkspaceAsync(workspace, ct).ConfigureAwait(false);
             }
             _classFolderSync?.SyncWorkspace(workspace);
+            if (_osGuard is not null)
+            {
+                await _osGuard.SyncWorkspaceAsync(workspace, ct).ConfigureAwait(false);
+            }
+            if (_agentShimService is not null)
+            {
+                await _agentShimService.EnsureShimsSynchronizedAsync(ct).ConfigureAwait(false);
+            }
             var wrappedPaths = _mcpWrapper?.WrapProjectConfigs(workspace, defaultAgent);
             await NotifyRulesChangedAsync(workspace, ct).ConfigureAwait(false);
             _logger.LogInformation(
@@ -204,7 +220,7 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         {
             if (!string.IsNullOrWhiteSpace(createdWorkspaceId))
             {
-                await RollbackPartialWorkspaceRegistrationAsync(createdWorkspaceId, createdAgentId, CancellationToken.None)
+                await RollbackPartialWorkspaceRegistrationAsync(createdWorkspaceId, createdAgentId, createdWorkspacePath, CancellationToken.None)
                     .ConfigureAwait(false);
             }
 
@@ -253,6 +269,14 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
                 }
 
                 _classFolderSync?.SyncWorkspace(match);
+                if (_osGuard is not null)
+                {
+                    await _osGuard.SyncWorkspaceAsync(match, ct).ConfigureAwait(false);
+                }
+                if (_agentShimService is not null)
+                {
+                    await _agentShimService.EnsureShimsSynchronizedAsync(ct).ConfigureAwait(false);
+                }
                 var primaryAgent = match.Agents.FirstOrDefault();
                 var wrappedPaths = _mcpWrapper?.WrapProjectConfigs(match, primaryAgent);
                 await NotifyRulesChangedAsync(match, ct).ConfigureAwait(false);
@@ -462,6 +486,10 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
             }
             _mcpWrapper?.UnwrapOrRestoreProjectConfigs(workspace);
             _classFolderSync?.RemoveWorkspaceClassFolder(workspace);
+            if (_osGuard is not null)
+            {
+                await _osGuard.ClearWorkspaceAsync(workspace.Path, ct).ConfigureAwait(false);
+            }
             await NotifyRulesChangedAsync(updatedWorkspace: null, ct).ConfigureAwait(false);
 
             foreach (var agent in workspace.Agents)
@@ -568,6 +596,14 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
             }
 
             _classFolderSync?.SyncWorkspace(workspace);
+            if (_osGuard is not null)
+            {
+                await _osGuard.SyncWorkspaceAsync(workspace, ct).ConfigureAwait(false);
+            }
+            if (attached && _agentShimService is not null)
+            {
+                await _agentShimService.EnsureShimsSynchronizedAsync(ct).ConfigureAwait(false);
+            }
             await NotifyRulesChangedAsync(workspace, ct).ConfigureAwait(false);
             _logger.LogInformation("Set workspace {WorkspaceId} Attach Guard to {Attached}.", workspace.Id, attached);
 
@@ -659,6 +695,10 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
             }
 
             _classFolderSync?.SyncWorkspace(workspace);
+            if (_osGuard is not null)
+            {
+                await _osGuard.SyncWorkspaceAsync(workspace, ct).ConfigureAwait(false);
+            }
             await NotifyRulesChangedAsync(workspace, ct).ConfigureAwait(false);
             _logger.LogInformation("Updated Basic Rules for workspace {WorkspaceId} ({WorkspaceName}).", workspace.Id, workspace.Name);
 
@@ -985,8 +1025,20 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
     private async Task RollbackPartialWorkspaceRegistrationAsync(
         string workspaceId,
         string? agentId,
+        string? workspacePath,
         CancellationToken ct)
     {
+        if (_osGuard is not null && !string.IsNullOrWhiteSpace(workspacePath))
+        {
+            try
+            {
+                await _osGuard.ClearWorkspaceAsync(workspacePath, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+        }
+
         if (!_guardrailStore.IsTamperedDenyAll)
         {
             try
