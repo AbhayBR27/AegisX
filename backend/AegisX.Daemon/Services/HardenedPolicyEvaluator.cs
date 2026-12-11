@@ -155,7 +155,8 @@ public sealed class HardenedPolicyEvaluator
         string rawToolInput,
         string? argumentsJson,
         string? argumentsSummary,
-        IReadOnlySet<string>? sessionApprovedTools = null)
+        IReadOnlySet<string>? sessionApprovedTools = null,
+        bool suppressShellBasicRuleInheritance = false)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(agent);
@@ -264,28 +265,31 @@ public sealed class HardenedPolicyEvaluator
                         ArgumentsDisplay: displayArgs);
                 }
 
-                var shellBasicBlock = EvaluateShellBasicRuleInheritance(
-                    workspace,
-                    agent,
-                    candidate,
-                    sessionApprovedTools,
-                    out var inheritedPrompt);
-                if (shellBasicBlock is not null)
+                if (!suppressShellBasicRuleInheritance)
                 {
-                    return new HardenedEvaluationOutcome(
-                        RequiresPrompt: false,
-                        Decision: TelemetryDecision.Blocked,
-                        TriggeredRule: shellBasicBlock.TriggeredRule,
-                        ArgumentLabel: shellBasicBlock.ArgumentLabel,
-                        RawTool: rawTool,
-                        CanonicalTool: canonicalTool,
-                        ArgumentsDisplay: displayArgs);
-                }
+                    var shellBasicBlock = EvaluateShellBasicRuleInheritance(
+                        workspace,
+                        agent,
+                        candidate,
+                        sessionApprovedTools,
+                        out var inheritedPrompt);
+                    if (shellBasicBlock is not null)
+                    {
+                        return new HardenedEvaluationOutcome(
+                            RequiresPrompt: false,
+                            Decision: TelemetryDecision.Blocked,
+                            TriggeredRule: shellBasicBlock.TriggeredRule,
+                            ArgumentLabel: shellBasicBlock.ArgumentLabel,
+                            RawTool: rawTool,
+                            CanonicalTool: canonicalTool,
+                            ArgumentsDisplay: displayArgs);
+                    }
 
-                if (inheritedPrompt is not null)
-                {
-                    anyRequiresPrompt = true;
-                    firstPromptResult ??= inheritedPrompt;
+                    if (inheritedPrompt is not null)
+                    {
+                        anyRequiresPrompt = true;
+                        firstPromptResult ??= inheritedPrompt;
+                    }
                 }
             }
 
