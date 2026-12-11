@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>AegisX.HookBridge</RootNamespace>
+    <AssemblyName>AegisX.HookBridge</AssemblyName>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\AegisX.Core\AegisX.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\AegisX.Daemon\Contracts\IpcWireContracts.cs" Link="Contracts\IpcWireContracts.cs" />
+    <Compile Include="..\AegisX.Daemon\Contracts\NdjsonPipeStream.cs" Link="Contracts\NdjsonPipeStream.cs" />
+    <Compile Include="..\AegisX.Daemon\Contracts\PipeEndpointHelper.cs" Link="Contracts\PipeEndpointHelper.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AegisX.Backend.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.IO.Pipes.AccessControl" />
+  </ItemGroup>
+</Project>
