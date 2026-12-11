@@ -172,7 +172,9 @@ public sealed record ToolEvaluateRequest(
     string ArgumentsJson,
     string? ArgumentsSummary = null,
     string? WorkspacePath = null,
-    string? AgentName = null);
+    string? AgentName = null,
+    bool SuppressUnconfiguredAskPrompt = false,
+    bool SuppressShellBasicRuleInheritance = false);
 
 public sealed record PolicyHookEvaluateRequest(
     int HookPid,
