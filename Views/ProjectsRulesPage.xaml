@@ -1,0 +1,1235 @@
+<Page
+    x:Class="AegisX.Views.ProjectsRulesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:AegisX.Models"
+    xmlns:vm="using:AegisX.ViewModels"
+    Background="{ThemeResource AegisBackgroundBrush}">
+
+    <Grid
+        x:Name="PageRootGrid"
+        Padding="24"
+        Background="{ThemeResource AegisBackgroundBrush}"
+        RowSpacing="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!--  TOP BORDER: Project Container (With ScrollViewer inside the border; hosts State A / B / C)  -->
+        <Border
+            x:Name="ProjectContainerBorder"
+            Grid.Row="0"
+            Background="{ThemeResource SurfaceContainerBrush}"
+            BorderBrush="{ThemeResource OutlineBrush}"
+            BorderThickness="1"
+            CornerRadius="{StaticResource CardRadius}">
+            <ScrollViewer
+                x:Name="ProjectBorderScrollViewer"
+                HorizontalScrollBarVisibility="Disabled"
+                VerticalScrollBarVisibility="Auto">
+                <Grid Padding="24">
+
+                    <!--  STATE A: Projects Overview  -->
+                    <StackPanel
+                        x:Name="ProjectsOverviewPanel"
+                        Spacing="20"
+                        Visibility="{x:Bind ViewModel.IsProjectsOverview, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <StackPanel.RenderTransform>
+                            <TranslateTransform />
+                        </StackPanel.RenderTransform>
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="4">
+                                    <TextBlock Style="{StaticResource HeadlineMdStyle}" Text="Projects" />
+                                    <TextBlock
+                                        Style="{StaticResource BodySmStyle}"
+                                        Text="Select a registered project folder to configure Basic Rules or inspect live running agents." />
+                                </StackPanel>
+                                <Button
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    Click="OnRegisterProjectClick"
+                                    Content="+ Register Project"
+                                    Style="{StaticResource AegisPrimaryButtonStyle}" />
+                            </Grid>
+
+                            <!--  Empty State when 0 projects registered  -->
+                            <Border
+                                MaxWidth="460"
+                                Margin="0,12"
+                                Padding="28"
+                                HorizontalAlignment="Center"
+                                Background="{ThemeResource SurfaceContainerLowBrush}"
+                                BorderBrush="{ThemeResource OutlineBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource CardRadius}"
+                                Visibility="{x:Bind ViewModel.HasNoWorkspaces, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <StackPanel HorizontalAlignment="Center" Spacing="14">
+                                    <Border
+                                        Width="48"
+                                        Height="48"
+                                        HorizontalAlignment="Center"
+                                        Background="{ThemeResource SurfaceContainerBrush}"
+                                        BorderBrush="{ThemeResource OutlineBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="{StaticResource CardRadius}">
+                                        <FontIcon
+                                            FontSize="22"
+                                            Foreground="{ThemeResource AegisAccentBrush}"
+                                            Glyph="&#xE8F4;" />
+                                    </Border>
+                                    <StackPanel Spacing="6">
+                                        <TextBlock
+                                            HorizontalAlignment="Center"
+                                            Style="{StaticResource TitleMdStyle}"
+                                            Text="No Projects Registered" />
+                                        <TextBlock
+                                            Style="{StaticResource BodySmStyle}"
+                                            Text="Register a local project folder to attach AegisX guardrails, Basic Rules, and per-agent runtime protection."
+                                            TextAlignment="Center"
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Button
+                                        HorizontalAlignment="Center"
+                                        Click="OnRegisterProjectClick"
+                                        Content="+ Register Project"
+                                        Style="{StaticResource AegisPrimaryButtonStyle}" />
+                                </StackPanel>
+                            </Border>
+
+                            <!--  Responsive Wrap Grid of Registered Project Cards  -->
+                            <ItemsRepeater
+                                ItemsSource="{x:Bind ViewModel.ProjectCards}"
+                                Visibility="{x:Bind ViewModel.HasWorkspaces, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <ItemsRepeater.Layout>
+                                    <UniformGridLayout
+                                        ItemsStretch="Fill"
+                                        MinColumnSpacing="14"
+                                        MinItemWidth="300"
+                                        MinRowSpacing="14" />
+                                </ItemsRepeater.Layout>
+                                <ItemsRepeater.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ProjectOverviewCardItem">
+                                        <Button
+                                            Click="OnProjectCardClick"
+                                            Style="{StaticResource AegisProjectCardButtonStyle}"
+                                            Tag="{x:Bind Workspace}"
+                                            ToolTipService.ToolTip="{x:Bind Path, Mode=OneWay}">
+                                            <StackPanel Spacing="12">
+                                                <Grid ColumnSpacing="10">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border
+                                                        Grid.Column="0"
+                                                        Width="30"
+                                                        Height="30"
+                                                        Background="{ThemeResource SurfaceContainerBrush}"
+                                                        BorderBrush="{ThemeResource OutlineBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="{StaticResource ControlRadius}">
+                                                        <FontIcon
+                                                            FontSize="14"
+                                                            Foreground="{ThemeResource AegisAccentBrush}"
+                                                            Glyph="&#xE8B7;" />
+                                                    </Border>
+                                                    <TextBlock
+                                                        Grid.Column="1"
+                                                        VerticalAlignment="Center"
+                                                        Style="{StaticResource TitleMdStyle}"
+                                                        Text="{x:Bind Name, Mode=OneWay}"
+                                                        TextTrimming="CharacterEllipsis" />
+                                                    <FontIcon
+                                                        Grid.Column="2"
+                                                        VerticalAlignment="Center"
+                                                        FontSize="12"
+                                                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                        Glyph="&#xE76C;" />
+                                                </Grid>
+
+                                                <TextBlock
+                                                    Style="{StaticResource MonoSmStyle}"
+                                                    Text="{x:Bind Path, Mode=OneWay}"
+                                                    TextTrimming="CharacterEllipsis" />
+
+                                                <Grid ColumnSpacing="8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <Border
+                                                        Grid.Column="0"
+                                                        Padding="8,3"
+                                                        Background="{x:Bind IsGuardAttached, Mode=OneWay, Converter={StaticResource BoolToGuardedBackgroundBrushConverter}}"
+                                                        CornerRadius="{StaticResource BadgeRadius}">
+                                                        <TextBlock
+                                                            FontFamily="{StaticResource AegisSansFont}"
+                                                            FontSize="11"
+                                                            FontWeight="SemiBold"
+                                                            Foreground="{x:Bind IsGuardAttached, Mode=OneWay, Converter={StaticResource BoolToGuardedForegroundBrushConverter}}"
+                                                            Text="{x:Bind GuardPillText, Mode=OneWay}" />
+                                                    </Border>
+
+                                                    <StackPanel
+                                                        Grid.Column="2"
+                                                        VerticalAlignment="Center"
+                                                        Orientation="Horizontal"
+                                                        Spacing="6">
+                                                        <Ellipse
+                                                            Width="7"
+                                                            Height="7"
+                                                            Fill="{x:Bind HasLiveAgents, Mode=OneWay, Converter={StaticResource BoolToGuardedDotBrushConverter}}" />
+                                                        <TextBlock
+                                                            Style="{StaticResource BodySmStyle}"
+                                                            Text="{x:Bind LiveAgentCountText, Mode=OneWay}" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsRepeater.ItemTemplate>
+                            </ItemsRepeater>
+                        </StackPanel>
+
+                        <!--  STATE B: Opened Project Detail View  -->
+                        <StackPanel
+                            x:Name="ProjectDetailPanel"
+                            Spacing="20"
+                            Visibility="{x:Bind ViewModel.IsProjectDetail, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <StackPanel.RenderTransform>
+                                <TranslateTransform />
+                            </StackPanel.RenderTransform>
+                            <!--  Breadcrumb & Project Controls Header  -->
+                            <StackPanel
+                                Padding="0,0,0,16"
+                                BorderBrush="{ThemeResource OutlineBrush}"
+                                BorderThickness="0,0,0,1"
+                                Spacing="12">
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" Spacing="6">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button
+                                                Padding="10,5"
+                                                Click="OnBackToProjectsOverviewClick"
+                                                Style="{StaticResource AegisSecondaryButtonStyle}">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon FontSize="11" Glyph="&#xE72B;" />
+                                                    <TextBlock VerticalAlignment="Center" Text="Projects" />
+                                                </StackPanel>
+                                            </Button>
+                                            <TextBlock
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource BodySmStyle}"
+                                                Text="/" />
+                                            <TextBlock
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource HeadlineMdStyle}"
+                                                Text="{x:Bind ViewModel.SelectedWorkspace.Name, Mode=OneWay}" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <TextBlock
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource MonoSmStyle}"
+                                                Text="{x:Bind ViewModel.SelectedWorkspace.Path, Mode=OneWay}" />
+                                            <Border
+                                                Padding="7,2"
+                                                Background="{ThemeResource SurfaceContainerLowBrush}"
+                                                BorderBrush="{ThemeResource OutlineBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="{StaticResource BadgeRadius}">
+                                                <TextBlock
+                                                    Style="{StaticResource MonoSmStyle}"
+                                                    Text=".agent-rules/ Synced" />
+                                            </Border>
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <StackPanel
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal"
+                                        Spacing="8">
+                                        <Button
+                                            Click="OnDeleteProjectClick"
+                                            Content="Remove Project"
+                                            Style="{StaticResource AegisDestructiveButtonStyle}" />
+                                        <Border
+                                            Padding="12,8"
+                                            VerticalAlignment="Center"
+                                            Background="{ThemeResource SurfaceContainerLowBrush}"
+                                            BorderBrush="{ThemeResource OutlineBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="{StaticResource CardRadius}">
+                                            <Grid ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock
+                                                    Grid.Column="0"
+                                                    VerticalAlignment="Center"
+                                                    Style="{StaticResource LabelMdStyle}"
+                                                    Text="Attach Guard" />
+                                                <ToggleSwitch
+                                                    x:Name="WorkspaceAttachGuardToggle"
+                                                    Grid.Column="1"
+                                                    VerticalAlignment="Center"
+                                                    IsOn="{x:Bind ViewModel.SelectedWorkspaceGuardAttached, Mode=OneWay}"
+                                                    OffContent=""
+                                                    OnContent=""
+                                                    Style="{StaticResource AegisToggleSwitchStyle}"
+                                                    Toggled="OnWorkspaceAttachGuardToggled" />
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!--  Master Detached Warning Banner  -->
+                                <Border
+                                    Padding="12,10"
+                                    Background="{ThemeResource BlockedContainerBrush}"
+                                    BorderBrush="{ThemeResource BlockedBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource CardRadius}"
+                                    Visibility="{x:Bind ViewModel.SelectedWorkspaceGuardDetached, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <FontIcon
+                                            FontSize="15"
+                                            Foreground="{ThemeResource OnBlockedContainerBrush}"
+                                            Glyph="&#xE7BA;" />
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            FontSize="12"
+                                            Foreground="{ThemeResource OnBlockedContainerBrush}"
+                                            Text="Guard Detached — No protection active on this project until Attach Guard is turned ON."
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!--  Basic Rules Card (3 tools, Allow / Block only)  -->
+                            <Border
+                                Background="{ThemeResource SurfaceContainerLowBrush}"
+                                BorderBrush="{ThemeResource OutlineBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource CardRadius}">
+                                <StackPanel>
+                                    <Grid
+                                        Padding="16,12"
+                                        Background="{ThemeResource SurfaceContainerBrush}"
+                                        BorderBrush="{ThemeResource OutlineBrush}"
+                                        BorderThickness="0,0,0,1"
+                                        ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Spacing="2">
+                                            <TextBlock Style="{StaticResource TitleSmStyle}" Text="Basic Rules (All Agents)" />
+                                            <TextBlock
+                                                Style="{StaticResource BodySmStyle}"
+                                                Text="Project-wide baseline synced to .agent-rules/rules.md. Applies immediately unless customized per live running agent." />
+                                        </StackPanel>
+                                        <Border
+                                            Grid.Column="1"
+                                            Padding="8,4"
+                                            VerticalAlignment="Center"
+                                            Background="{ThemeResource SurfaceContainerLowBrush}"
+                                            BorderBrush="{ThemeResource OutlineBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="{StaticResource BadgeRadius}">
+                                            <TextBlock
+                                                Style="{StaticResource MonoSmStyle}"
+                                                Text=".agent-rules/ Read-Only Protected" />
+                                        </Border>
+                                    </Grid>
+
+                                    <ItemsControl ItemsSource="{x:Bind ViewModel.SelectedWorkspaceBasicRules}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="models:ToolPermission">
+                                                <Grid
+                                                    Padding="16,10"
+                                                    BorderBrush="{ThemeResource OutlineBrush}"
+                                                    BorderThickness="0,0,0,1"
+                                                    ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="170" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <TextBlock
+                                                        Grid.Column="0"
+                                                        VerticalAlignment="Center"
+                                                        Style="{StaticResource MonoMdStyle}"
+                                                        Text="{x:Bind Tool}" />
+                                                    <TextBlock
+                                                        Grid.Column="1"
+                                                        VerticalAlignment="Center"
+                                                        Style="{StaticResource BodySmStyle}"
+                                                        Text="{x:Bind Scope, Mode=OneWay}" />
+
+                                                    <Border
+                                                        Grid.Column="2"
+                                                        Padding="4"
+                                                        HorizontalAlignment="Right"
+                                                        Background="{ThemeResource SurfaceContainerBrush}"
+                                                        BorderBrush="{ThemeResource OutlineBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="{StaticResource ControlRadius}">
+                                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                                            <Button
+                                                                Padding="12,4"
+                                                                Background="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionBackgroundConverter}, ConverterParameter=Allow}"
+                                                                BorderBrush="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionBorderConverter}, ConverterParameter=Allow}"
+                                                                BorderThickness="1"
+                                                                Click="OnBasicRuleAllowClick"
+                                                                Content="Allow"
+                                                                CornerRadius="{StaticResource BadgeRadius}"
+                                                                FontSize="11"
+                                                                FontWeight="SemiBold"
+                                                                Foreground="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionForegroundConverter}, ConverterParameter=Allow}"
+                                                                Tag="{x:Bind}" />
+                                                            <Button
+                                                                Padding="12,4"
+                                                                Background="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionBackgroundConverter}, ConverterParameter=Block}"
+                                                                BorderBrush="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionBorderConverter}, ConverterParameter=Block}"
+                                                                BorderThickness="1"
+                                                                Click="OnBasicRuleBlockClick"
+                                                                Content="Block"
+                                                                CornerRadius="{StaticResource BadgeRadius}"
+                                                                FontSize="11"
+                                                                FontWeight="SemiBold"
+                                                                Foreground="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionForegroundConverter}, ConverterParameter=Block}"
+                                                                Tag="{x:Bind}" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+
+                            <!--  Running Agents in This Project (Strictly Live Agents Only)  -->
+                            <Border
+                                Padding="16"
+                                Background="{ThemeResource SurfaceContainerLowBrush}"
+                                BorderBrush="{ThemeResource OutlineBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource CardRadius}">
+                                <StackPanel Spacing="10">
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <Ellipse Width="8" Height="8" Fill="{ThemeResource AllowedBrush}" />
+                                            <TextBlock Style="{StaticResource LabelSmStyle}" Text="RUNNING AGENTS IN THIS PROJECT" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock
+                                        Style="{StaticResource BodySmStyle}"
+                                        Text="No live AI agent is currently running inside this project folder. Start an agent in this folder to customize its per-agent rules."
+                                        TextWrapping="Wrap"
+                                        Visibility="{x:Bind ViewModel.HasSelectedWorkspaceRunningAgents, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}" />
+
+                                    <ItemsControl
+                                        ItemsSource="{x:Bind ViewModel.SelectedWorkspaceRunningAgents}"
+                                        Visibility="{x:Bind ViewModel.HasSelectedWorkspaceRunningAgents, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="models:AgentItemViewModel">
+                                                <Button
+                                                    Margin="0,2,0,2"
+                                                    Padding="12,8"
+                                                    Click="OnConfigureLiveAgentClick"
+                                                    Style="{StaticResource AegisProjectCardButtonStyle}"
+                                                    Tag="{x:Bind}">
+                                                    <Grid ColumnSpacing="10">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Ellipse
+                                                            Grid.Column="0"
+                                                            Width="7"
+                                                            Height="7"
+                                                            VerticalAlignment="Center"
+                                                            Fill="{x:Bind IsGuarded, Mode=OneWay, Converter={StaticResource BoolToGuardedDotBrushConverter}}" />
+                                                        <StackPanel
+                                                            Grid.Column="1"
+                                                            VerticalAlignment="Center"
+                                                            Orientation="Horizontal"
+                                                            Spacing="8">
+                                                            <TextBlock Style="{StaticResource TitleSmStyle}" Text="{x:Bind Name, Mode=OneWay}" />
+                                                            <Border
+                                                                Padding="6,2"
+                                                                Background="{ThemeResource SurfaceContainerLowBrush}"
+                                                                BorderBrush="{ThemeResource OutlineBrush}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="{StaticResource BadgeRadius}">
+                                                                <TextBlock FontSize="10" FontWeight="SemiBold" Text="{x:Bind AgentArchetype, Mode=OneWay}" />
+                                                            </Border>
+                                                            <TextBlock
+                                                                VerticalAlignment="Center"
+                                                                Style="{StaticResource BodySmStyle}"
+                                                                Text="{x:Bind LineageText, Mode=OneWay}"
+                                                                Visibility="{x:Bind HasLineage, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                            <TextBlock
+                                                                VerticalAlignment="Center"
+                                                                Style="{StaticResource MonoSmStyle}"
+                                                                Text="{x:Bind PidText}" />
+                                                            <TextBlock
+                                                                VerticalAlignment="Center"
+                                                                Foreground="{ThemeResource OnApprovedContainerBrush}"
+                                                                Style="{StaticResource MonoSmStyle}"
+                                                                Text="{x:Bind AttachedMcpBadgeText, Mode=OneWay}"
+                                                                Visibility="{x:Bind HasAttachedMcp, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                        </StackPanel>
+                                                        <TextBlock
+                                                            Grid.Column="2"
+                                                            VerticalAlignment="Center"
+                                                            Style="{StaticResource MonoSmStyle}"
+                                                            Text="{x:Bind ProviderOrPort, Mode=OneWay}"
+                                                            Visibility="{x:Bind HasProviderOrPort, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                        <Border
+                                                            Grid.Column="3"
+                                                            Padding="8,2"
+                                                            Background="{x:Bind IsGuarded, Mode=OneWay, Converter={StaticResource BoolToGuardedBackgroundBrushConverter}}"
+                                                            CornerRadius="{StaticResource BadgeRadius}">
+                                                            <TextBlock
+                                                                FontSize="11"
+                                                                FontWeight="SemiBold"
+                                                                Foreground="{x:Bind IsGuarded, Mode=OneWay, Converter={StaticResource BoolToGuardedForegroundBrushConverter}}"
+                                                                Text="{x:Bind ProtectionLabel, Mode=OneWay}" />
+                                                        </Border>
+                                                        <StackPanel
+                                                            Grid.Column="4"
+                                                            VerticalAlignment="Center"
+                                                            Orientation="Horizontal"
+                                                            Spacing="4">
+                                                            <TextBlock Style="{StaticResource LabelMdStyle}" Text="Open Rules" />
+                                                            <FontIcon
+                                                                FontSize="11"
+                                                                Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                                Glyph="&#xE76C;" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!--  STATE C: Per-Agent Rules Detail View  -->
+                        <StackPanel
+                            x:Name="AgentRulesDetailPanel"
+                            Spacing="18"
+                            Visibility="{x:Bind ViewModel.IsAgentRulesDetail, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <StackPanel.RenderTransform>
+                                <TranslateTransform />
+                            </StackPanel.RenderTransform>
+                            <!--  Breadcrumb Header: <- Projects / <ProjectName> / <AgentName>  -->
+                            <Border
+                                Padding="14,12"
+                                Background="{ThemeResource SurfaceContainerLowBrush}"
+                                BorderBrush="{ThemeResource OutlineBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource CardRadius}">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="6" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button
+                                                Padding="10,5"
+                                                Click="OnBackToProjectsOverviewClick"
+                                                Style="{StaticResource AegisSecondaryButtonStyle}">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon FontSize="11" Glyph="&#xE72B;" />
+                                                    <TextBlock VerticalAlignment="Center" Text="Projects" />
+                                                </StackPanel>
+                                            </Button>
+                                            <TextBlock
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource BodySmStyle}"
+                                                Text="/" />
+                                            <Button
+                                                Padding="10,5"
+                                                Click="OnBackToProjectDetailClick"
+                                                Content="{x:Bind ViewModel.SelectedWorkspace.Name, Mode=OneWay}"
+                                                Style="{StaticResource AegisSecondaryButtonStyle}" />
+                                            <TextBlock
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource BodySmStyle}"
+                                                Text="/" />
+                                            <TextBlock
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource TitleMdStyle}"
+                                                Text="{x:Bind ViewModel.SelectedAgent.Name, Mode=OneWay}" />
+                                            <Border
+                                                Padding="7,2"
+                                                VerticalAlignment="Center"
+                                                Background="{ThemeResource SurfaceContainerBrush}"
+                                                BorderBrush="{ThemeResource OutlineBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="{StaticResource BadgeRadius}">
+                                                <TextBlock
+                                                    FontSize="11"
+                                                    FontWeight="SemiBold"
+                                                    Text="{x:Bind ViewModel.SelectedRunningAgentArchetype, Mode=OneWay}" />
+                                            </Border>
+                                            <TextBlock
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource MonoSmStyle}"
+                                                Text="{x:Bind ViewModel.SelectedRunningAgentPidText, Mode=OneWay}" />
+                                        </StackPanel>
+                                        <TextBlock
+                                            Style="{StaticResource BodySmStyle}"
+                                            Text="Per-Agent Overrides (inherits project Basic Rules unless customized below)" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                        <Button
+                                            Click="OnDeleteAgentClick"
+                                            Content="Remove Agent Profile"
+                                            Style="{StaticResource AegisDestructiveButtonStyle}"
+                                            Visibility="{x:Bind ViewModel.SelectedAgentCanDelete, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <TextBlock VerticalAlignment="Center" Style="{StaticResource LabelSmStyle}" Text="Agent Guard" />
+                                            <ToggleSwitch
+                                                x:Name="AttachGuardToggle"
+                                                VerticalAlignment="Center"
+                                                IsOn="{x:Bind ViewModel.SelectedAgent.GuardAttached, Mode=OneWay}"
+                                                OffContent=""
+                                                OnContent=""
+                                                Style="{StaticResource AegisToggleSwitchStyle}"
+                                                Toggled="OnAttachGuardToggled" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!--  Clean Tab Bar (Tool Permissions | Path Jail | Shell Regex)  -->
+                            <Border BorderBrush="{ThemeResource OutlineBrush}" BorderThickness="0,0,0,1">
+                                <StackPanel Orientation="Horizontal" Spacing="24">
+                                    <Button
+                                        x:Name="TabToolPermissionsBtn"
+                                        Padding="0,0,0,12"
+                                        Background="Transparent"
+                                        BorderThickness="0,0,0,2"
+                                        Click="OnRuleTabClick"
+                                        Content="Tool Permissions"
+                                        CornerRadius="0"
+                                        Tag="ToolPermissions" />
+                                    <Button
+                                        x:Name="TabPathJailBtn"
+                                        Padding="0,0,0,12"
+                                        Background="Transparent"
+                                        BorderThickness="0,0,0,2"
+                                        Click="OnRuleTabClick"
+                                        Content="Path Jail"
+                                        CornerRadius="0"
+                                        Tag="PathJail" />
+                                    <Button
+                                        x:Name="TabShellRegexBtn"
+                                        Padding="0,0,0,12"
+                                        Background="Transparent"
+                                        BorderThickness="0,0,0,2"
+                                        Click="OnRuleTabClick"
+                                        Content="Shell Regex"
+                                        CornerRadius="0"
+                                        Tag="ShellRegex" />
+                                </StackPanel>
+                            </Border>
+
+                            <!--  Panel 1: Tool Permissions  -->
+                    <Border
+                        x:Name="ToolPermissionsPanel"
+                        Background="{ThemeResource AegisSurfaceBrush}"
+                        BorderBrush="{ThemeResource AegisBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8">
+                        <StackPanel>
+                            <Grid
+                                Padding="16,10"
+                                Background="{ThemeResource SurfaceContainerLowBrush}"
+                                BorderBrush="{ThemeResource AegisBorderBrush}"
+                                BorderThickness="0,0,0,1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="245" />
+                                    <ColumnDefinition Width="80" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    Grid.Column="0"
+                                    Style="{StaticResource LabelSmStyle}"
+                                    Text="MCP TOOL" />
+                                <TextBlock
+                                    Grid.Column="1"
+                                    Style="{StaticResource LabelSmStyle}"
+                                    Text="SCOPE" />
+                                <TextBlock
+                                    Grid.Column="2"
+                                    HorizontalAlignment="Right"
+                                    Style="{StaticResource LabelSmStyle}"
+                                    Text="POLICY DECISION" />
+                                <TextBlock
+                                    Grid.Column="3"
+                                    HorizontalAlignment="Right"
+                                    Style="{StaticResource LabelSmStyle}"
+                                    Text="ACTION" />
+                            </Grid>
+
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.SelectedAgent.Permissions, Mode=OneWay}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:ToolPermission">
+                                        <Grid
+                                            Padding="16,12"
+                                            BorderBrush="{ThemeResource AegisBorderBrush}"
+                                            BorderThickness="0,0,0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="170" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="245" />
+                                                <ColumnDefinition Width="80" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <TextBlock
+                                                Grid.Column="0"
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource MonoMdStyle}"
+                                                Text="{x:Bind Tool}" />
+                                            <TextBlock
+                                                Grid.Column="1"
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource BodySmStyle}"
+                                                Text="{x:Bind Scope, Mode=OneWay}" />
+
+                                            <Border
+                                                Grid.Column="2"
+                                                Padding="4"
+                                                HorizontalAlignment="Right"
+                                                Background="{ThemeResource SurfaceContainerLowBrush}"
+                                                BorderBrush="{ThemeResource AegisBorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="6">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <Button
+                                                        Padding="10,4"
+                                                        Background="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionBackgroundConverter}, ConverterParameter=Allow}"
+                                                        BorderBrush="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionBorderConverter}, ConverterParameter=Allow}"
+                                                        BorderThickness="1"
+                                                        Click="OnPolicyAllowClick"
+                                                        Content="Allow"
+                                                        CornerRadius="4"
+                                                        FontSize="11"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionForegroundConverter}, ConverterParameter=Allow}"
+                                                        Tag="{x:Bind}" />
+                                                    <Button
+                                                        Padding="10,4"
+                                                        Background="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionBackgroundConverter}, ConverterParameter=Ask}"
+                                                        BorderBrush="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionBorderConverter}, ConverterParameter=Ask}"
+                                                        BorderThickness="1"
+                                                        Click="OnPolicyAskClick"
+                                                        Content="Ask User"
+                                                        CornerRadius="4"
+                                                        FontSize="11"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionForegroundConverter}, ConverterParameter=Ask}"
+                                                        Tag="{x:Bind}" />
+                                                    <Button
+                                                        Padding="10,4"
+                                                        Background="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionBackgroundConverter}, ConverterParameter=Block}"
+                                                        BorderBrush="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionBorderConverter}, ConverterParameter=Block}"
+                                                        BorderThickness="1"
+                                                        Click="OnPolicyBlockClick"
+                                                        Content="Block"
+                                                        CornerRadius="4"
+                                                        FontSize="11"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{x:Bind Decision, Mode=OneWay, Converter={StaticResource PolicyDecisionForegroundConverter}, ConverterParameter=Block}"
+                                                        Tag="{x:Bind}" />
+                                                </StackPanel>
+                                            </Border>
+
+                                            <Button
+                                                Grid.Column="3"
+                                                Padding="8,4"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Click="OnRemoveToolPermissionClick"
+                                                Content="Remove"
+                                                FontSize="11"
+                                                Tag="{x:Bind}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!--  Add / Update Tool Rule Bar  -->
+                            <StackPanel
+                                Padding="16"
+                                Background="{ThemeResource SurfaceContainerLowBrush}"
+                                Spacing="8">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="210" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="120" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border
+                                        Grid.Column="0"
+                                        Background="{ThemeResource TextControlBackground}"
+                                        BorderBrush="{ThemeResource AegisBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6">
+                                        <Grid>
+                                            <Grid.Resources>
+                                                <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
+                                                <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                                                <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                                                <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
+                                                <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+                                                <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+                                            </Grid.Resources>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox
+                                                x:Name="NewToolNameBox"
+                                                Grid.Column="0"
+                                                Padding="10,7,4,7"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                FontFamily="{StaticResource AegisMonoFont}"
+                                                PlaceholderText="Tool name"
+                                                Style="{StaticResource AegisInputTextBoxStyle}" />
+                                            <Border
+                                                Grid.Column="1"
+                                                Width="1"
+                                                Margin="0,6"
+                                                Background="{ThemeResource AegisBorderBrush}" />
+                                            <Button
+                                                x:Name="ToolNamePresetsBtn"
+                                                Grid.Column="2"
+                                                Width="28"
+                                                Height="28"
+                                                Margin="2,0,3,0"
+                                                Padding="0"
+                                                VerticalAlignment="Center"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                CornerRadius="4"
+                                                ToolTipService.ToolTip="Choose predefined tool name">
+                                                <FontIcon
+                                                    FontSize="11"
+                                                    Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                    Glyph="&#xE70D;" />
+                                                <Button.Flyout>
+                                                    <MenuFlyout x:Name="ToolNameFlyout" Placement="BottomEdgeAlignedRight" />
+                                                </Button.Flyout>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+
+                                    <Border
+                                        Grid.Column="1"
+                                        Background="{ThemeResource TextControlBackground}"
+                                        BorderBrush="{ThemeResource AegisBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6">
+                                        <Grid>
+                                            <Grid.Resources>
+                                                <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
+                                                <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                                                <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                                                <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
+                                                <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+                                                <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+                                            </Grid.Resources>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox
+                                                x:Name="NewToolScopeBox"
+                                                Grid.Column="0"
+                                                Padding="10,7,4,7"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                PlaceholderText="Scope description"
+                                                Style="{StaticResource AegisInputTextBoxStyle}" />
+                                            <Border
+                                                Grid.Column="1"
+                                                Width="1"
+                                                Margin="0,6"
+                                                Background="{ThemeResource AegisBorderBrush}" />
+                                            <Button
+                                                x:Name="ToolScopePresetsBtn"
+                                                Grid.Column="2"
+                                                Width="28"
+                                                Height="28"
+                                                Margin="2,0,3,0"
+                                                Padding="0"
+                                                VerticalAlignment="Center"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                CornerRadius="4"
+                                                ToolTipService.ToolTip="Choose predefined scope description">
+                                                <FontIcon
+                                                    FontSize="11"
+                                                    Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                    Glyph="&#xE70D;" />
+                                                <Button.Flyout>
+                                                    <MenuFlyout x:Name="ToolScopeFlyout" Placement="BottomEdgeAlignedRight" />
+                                                </Button.Flyout>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+
+                                    <ComboBox
+                                        x:Name="NewToolDecisionCombo"
+                                        Grid.Column="2"
+                                        HorizontalAlignment="Stretch"
+                                        SelectedIndex="1">
+                                        <ComboBoxItem Content="Allow" />
+                                        <ComboBoxItem Content="Ask" />
+                                        <ComboBoxItem Content="Block" />
+                                    </ComboBox>
+                                    <Button
+                                        Grid.Column="3"
+                                        Click="OnAddOrUpdateToolRuleClick"
+                                        Content="Add / Update"
+                                        Style="{StaticResource AegisSecondaryButtonStyle}" />
+                                </Grid>
+                                <TextBlock
+                                    x:Name="ToolRuleErrorText"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource OnBlockedContainerBrush}"
+                                    Visibility="Collapsed" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!--  Panel 2: Path Jail  -->
+                    <StackPanel
+                        x:Name="PathJailPanel"
+                        Spacing="16"
+                        Visibility="Collapsed">
+                        <Border
+                            Padding="16"
+                            Background="{ThemeResource AegisSurfaceBrush}"
+                            BorderBrush="{ThemeResource AegisBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                            <StackPanel Spacing="12">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Style="{StaticResource TitleSmStyle}" Text="Strict Path Jail" />
+                                    <TextBlock Style="{StaticResource BodySmStyle}" Text="Restrict all filesystem MCP tool calls to paths matching this project's jail rules." />
+                                </StackPanel>
+
+                                <ItemsControl ItemsSource="{x:Bind ViewModel.SelectedAgent.PathJailPatterns, Mode=OneWay}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="x:String">
+                                            <Border
+                                                Margin="0,0,0,8"
+                                                Padding="12,8"
+                                                Background="{ThemeResource SurfaceContainerLowBrush}"
+                                                BorderBrush="{ThemeResource AegisBorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="6">
+                                                <Grid>
+                                                    <TextBlock
+                                                        VerticalAlignment="Center"
+                                                        Foreground="{ThemeResource AegisTextBrush}"
+                                                        Style="{StaticResource MonoSmStyle}"
+                                                        Text="{x:Bind}" />
+                                                    <StackPanel
+                                                        HorizontalAlignment="Right"
+                                                        Orientation="Horizontal"
+                                                        Spacing="6">
+                                                        <Button
+                                                            Padding="8,2"
+                                                            Click="OnEditPathJailClick"
+                                                            Content="Edit"
+                                                            FontSize="11"
+                                                            Tag="{x:Bind}" />
+                                                        <Button
+                                                            Padding="8,2"
+                                                            Click="OnRemovePathJailClick"
+                                                            Content="Remove"
+                                                            FontSize="11"
+                                                            Tag="{x:Bind}" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox
+                                        x:Name="NewPathPatternBox"
+                                        Grid.Column="0"
+                                        FontFamily="{StaticResource AegisMonoFont}"
+                                        PlaceholderText="Add allowed path glob (e.g. C:\Projects\Shared\**)"
+                                        Style="{StaticResource AegisInputTextBoxStyle}" />
+                                    <Button
+                                        x:Name="PathRuleActionBtn"
+                                        Grid.Column="1"
+                                        Click="OnAddPathJailClick"
+                                        Content="Add Rule"
+                                        Style="{StaticResource AegisSecondaryButtonStyle}" />
+                                    <Button
+                                        x:Name="CancelPathEditBtn"
+                                        Grid.Column="2"
+                                        Click="OnCancelPathEditClick"
+                                        Content="Cancel"
+                                        Style="{StaticResource AegisSecondaryButtonStyle}"
+                                        Visibility="Collapsed" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!--  Path Containment Verifier  -->
+                        <Border
+                            Padding="16"
+                            Background="{ThemeResource AegisSurfaceBrush}"
+                            BorderBrush="{ThemeResource AegisBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                            <StackPanel Spacing="10">
+                                <TextBlock Style="{StaticResource LabelSmStyle}" Text="PATH CONTAINMENT VERIFIER" />
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox
+                                        x:Name="PathTestBox"
+                                        Grid.Column="0"
+                                        FontFamily="{StaticResource AegisMonoFont}"
+                                        Style="{StaticResource AegisInputTextBoxStyle}"
+                                        Text="C:\Users\dev\.ssh\id_rsa"
+                                        TextChanged="OnPathTestTextChanged" />
+                                    <Border
+                                        x:Name="PathTestResultBadge"
+                                        Grid.Column="1"
+                                        Padding="10,6"
+                                        VerticalAlignment="Center"
+                                        BorderThickness="1"
+                                        CornerRadius="4">
+                                        <TextBlock
+                                            x:Name="PathTestResultText"
+                                            FontFamily="{StaticResource AegisSansFont}"
+                                            FontSize="11"
+                                            FontWeight="SemiBold" />
+                                    </Border>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!--  Panel 3: Shell Regex  -->
+                    <StackPanel
+                        x:Name="ShellRegexPanel"
+                        Spacing="16"
+                        Visibility="Collapsed">
+                        <Border
+                            Padding="16"
+                            Background="{ThemeResource AegisSurfaceBrush}"
+                            BorderBrush="{ThemeResource AegisBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                            <StackPanel Spacing="12">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Style="{StaticResource TitleSmStyle}" Text="Blocked Command Patterns" />
+                                    <TextBlock Style="{StaticResource BodySmStyle}" Text="Regular expressions automatically denied before prompting the developer." />
+                                </StackPanel>
+
+                                <ItemsControl ItemsSource="{x:Bind ViewModel.SelectedAgent.ShellRegexPatterns, Mode=OneWay}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="x:String">
+                                            <Border
+                                                Margin="0,0,0,8"
+                                                Padding="12,8"
+                                                Background="{ThemeResource SurfaceContainerLowBrush}"
+                                                BorderBrush="{ThemeResource AegisBorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="6">
+                                                <Grid>
+                                                    <TextBlock
+                                                        VerticalAlignment="Center"
+                                                        Foreground="{ThemeResource OnBlockedContainerBrush}"
+                                                        Style="{StaticResource MonoSmStyle}"
+                                                        Text="{x:Bind}" />
+                                                    <StackPanel
+                                                        HorizontalAlignment="Right"
+                                                        Orientation="Horizontal"
+                                                        Spacing="6">
+                                                        <Button
+                                                            Padding="8,2"
+                                                            Click="OnEditShellRegexClick"
+                                                            Content="Edit"
+                                                            FontSize="11"
+                                                            Tag="{x:Bind}" />
+                                                        <Button
+                                                            Padding="8,2"
+                                                            Click="OnRemoveShellRegexClick"
+                                                            Content="Remove"
+                                                            FontSize="11"
+                                                            Tag="{x:Bind}" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox
+                                        x:Name="NewRegexPatternBox"
+                                        Grid.Column="0"
+                                        FontFamily="{StaticResource AegisMonoFont}"
+                                        PlaceholderText="Add regex block pattern (e.g. Invoke-Expression|iex)"
+                                        Style="{StaticResource AegisInputTextBoxStyle}" />
+                                    <Button
+                                        x:Name="RegexRuleActionBtn"
+                                        Grid.Column="1"
+                                        Click="OnAddShellRegexClick"
+                                        Content="Add Pattern"
+                                        Style="{StaticResource AegisSecondaryButtonStyle}" />
+                                    <Button
+                                        x:Name="CancelRegexEditBtn"
+                                        Grid.Column="2"
+                                        Click="OnCancelRegexEditClick"
+                                        Content="Cancel"
+                                        Style="{StaticResource AegisSecondaryButtonStyle}"
+                                        Visibility="Collapsed" />
+                                </Grid>
+
+                                <TextBlock
+                                    x:Name="RegexErrorText"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource OnBlockedContainerBrush}"
+                                    Visibility="Collapsed" />
+                            </StackPanel>
+                        </Border>
+
+                        <!--  Shell Command Regex Tester  -->
+                        <Border
+                            Padding="16"
+                            Background="{ThemeResource AegisSurfaceBrush}"
+                            BorderBrush="{ThemeResource AegisBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                            <StackPanel Spacing="10">
+                                <TextBlock Style="{StaticResource LabelSmStyle}" Text="SHELL COMMAND REGEX TESTER" />
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox
+                                        x:Name="RegexTestBox"
+                                        Grid.Column="0"
+                                        FontFamily="{StaticResource AegisMonoFont}"
+                                        Style="{StaticResource AegisInputTextBoxStyle}"
+                                        Text="rm -rf ./dist"
+                                        TextChanged="OnRegexTestTextChanged" />
+                                    <Border
+                                        x:Name="RegexTestResultBadge"
+                                        Grid.Column="1"
+                                        Padding="10,6"
+                                        VerticalAlignment="Center"
+                                        BorderThickness="1"
+                                        CornerRadius="4">
+                                        <TextBlock
+                                            x:Name="RegexTestResultText"
+                                            FontFamily="{StaticResource AegisSansFont}"
+                                            FontSize="11"
+                                            FontWeight="SemiBold" />
+                                    </Border>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                        </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </Border>
+
+        <!--  BOTTOM BORDER: Rules Container (Visible ONLY on Projects Overview; auto-hidden when a project is open)  -->
+        <Border
+            x:Name="RulesContainerBorder"
+            Grid.Row="1"
+            Padding="24"
+            Background="{ThemeResource SurfaceContainerBrush}"
+            BorderBrush="{ThemeResource OutlineBrush}"
+            BorderThickness="1"
+            CornerRadius="{StaticResource CardRadius}"
+            Visibility="{x:Bind ViewModel.IsProjectsOverview, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+            <StackPanel Spacing="14">
+                <StackPanel Spacing="4">
+                    <TextBlock Style="{StaticResource HeadlineMdStyle}" Text="Rules" />
+                    <TextBlock
+                        Style="{StaticResource BodySmStyle}"
+                        Text="Cross-project global security policies and organization defaults" />
+                </StackPanel>
+                <Border
+                    Padding="18"
+                    Background="{ThemeResource SurfaceContainerLowBrush}"
+                    BorderBrush="{ThemeResource OutlineBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource CardRadius}">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon
+                            FontSize="15"
+                            Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                            Glyph="&#xE72E;" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Style="{StaticResource BodySmStyle}"
+                            Text="Global rules will be added here." />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Page>
