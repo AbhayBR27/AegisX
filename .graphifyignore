@@ -1,0 +1,9 @@
+_recovered/
+.git/
+.vs/
+.agent-rules/
+**/bin/
+**/obj/
+artifacts/
+TestResults/
+packages/
