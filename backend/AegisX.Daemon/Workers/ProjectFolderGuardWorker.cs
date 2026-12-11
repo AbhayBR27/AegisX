@@ -58,6 +58,7 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
     private readonly ITelemetryRepository? _telemetryRepository;
     private readonly IIpcEventBroadcaster? _broadcaster;
     private readonly ITelemetryAuditChannel? _auditChannel;
+    private readonly IProcessTokenInspector? _tokenInspector;
 
     private readonly SemaphoreSlim _syncGate = new(1, 1);
     private readonly ConcurrentDictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
@@ -93,7 +94,8 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
         McpConfigWrapperService? mcpWrapper = null,
         ITelemetryRepository? telemetryRepository = null,
         IIpcEventBroadcaster? broadcaster = null,
-        ITelemetryAuditChannel? auditChannel = null)
+        ITelemetryAuditChannel? auditChannel = null,
+        IProcessTokenInspector? tokenInspector = null)
     {
         _guardrailStore = guardrailStore ?? throw new ArgumentNullException(nameof(guardrailStore));
         _ruleCache = ruleCache ?? throw new ArgumentNullException(nameof(ruleCache));
@@ -107,6 +109,7 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
         _telemetryRepository = telemetryRepository;
         _broadcaster = broadcaster;
         _auditChannel = auditChannel;
+        _tokenInspector = tokenInspector;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -363,11 +366,13 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
         var processList = NtProcessReader.CaptureSystemProcessesSafe();
         var liveKeys = new HashSet<(int Pid, long CreateTimeTicks)>(processList.Count);
         var liveParentByPid = new Dictionary<int, int>(processList.Count);
+        var liveImageByPid = new Dictionary<int, string>(processList.Count);
         foreach (var entry in processList)
         {
             if (entry.Pid > 4)
             {
                 liveParentByPid[entry.Pid] = entry.ParentPid;
+                liveImageByPid[entry.Pid] = entry.ImageName;
             }
         }
 
@@ -400,7 +405,13 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
                 continue;
             }
 
-            // Never inspect the agent's own parent shell PID (human's interactive tab shell).
+            // Never inspect the agent's own parent shell PID (human's interactive tab shell) or
+            // AegisX.LaunchShim wrapper chains.
+            if (IsLaunchShimWrapperProcess(pid, parentPid, cleanExe, liveParentByPid, liveImageByPid))
+            {
+                continue;
+            }
+
             DetectedAgentDto? parentAgent = null;
             if (_processGraph is not null)
             {
@@ -437,6 +448,16 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
                 continue;
             }
 
+            bool isRestrictedAgent = _tokenInspector is not null && _tokenInspector.IsProcessTokenRestricted(parentAgent.Pid);
+            GetCustomizedShellPolicy(agent, out bool hasExplicitExecBlock, out bool hasExplicitExecAsk, out bool hasShellRegex);
+
+            // Kernel-guarded restricted agents have read_file & list_directory enforced at NTFS level;
+            // skip background child-shell interception unless an explicit Block/ShellRegex/customized Ask rule exists.
+            if (isRestrictedAgent && !hasExplicitExecBlock && !hasExplicitExecAsk && !hasShellRegex)
+            {
+                continue;
+            }
+
             var commandLine = NtProcessReader.ReadPebDetailsSafe(pid, includeEnvironment: false).CommandLine ?? cleanExe;
             _ = EvaluateChildShellCommandAsync(
                 pid,
@@ -446,6 +467,9 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
                 workspace.Path,
                 agent?.Name ?? parentAgent.Name,
                 parentAgent.ShellPid,
+                suppressConsoleAttach: true,
+                suppressUnconfiguredAskPrompt: !hasExplicitExecAsk,
+                suppressShellBasicRuleInheritance: isRestrictedAgent,
                 ct);
         }
 
@@ -513,6 +537,14 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
 
             if (!HasAnyBlockedBasicRule(workspace, configuredAgent))
             {
+                continue;
+            }
+
+            if (_tokenInspector is not null && _tokenInspector.IsProcessTokenRestricted(agentDto.Pid))
+            {
+                // Process runs under an AegisX S-1-5-12 restricted token: Windows NTFS kernel ACLs
+                // already enforce read_file/list_directory blocks in <0.1 ms, so keep the agent alive
+                // to report Access Denied cleanly without premature termination.
                 continue;
             }
 
@@ -839,6 +871,28 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
         CancellationToken ct) =>
         EvaluateChildShellCommandAsync(childPid, 0L, agentId, commandLine, workspacePath, agentName, parentShellPid: null, ct);
 
+    internal Task<ToolDecisionResponse> EvaluateChildShellCommandAsync(
+        int childPid,
+        long createTimeTicks,
+        string agentId,
+        string commandLine,
+        string? workspacePath,
+        string? agentName,
+        int? parentShellPid,
+        CancellationToken ct) =>
+        EvaluateChildShellCommandAsync(
+            childPid,
+            createTimeTicks,
+            agentId,
+            commandLine,
+            workspacePath,
+            agentName,
+            parentShellPid,
+            suppressConsoleAttach: false,
+            suppressUnconfiguredAskPrompt: true,
+            suppressShellBasicRuleInheritance: false,
+            ct);
+
     internal async Task<ToolDecisionResponse> EvaluateChildShellCommandAsync(
         int childPid,
         long createTimeTicks,
@@ -847,6 +901,9 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
         string? workspacePath,
         string? agentName,
         int? parentShellPid,
+        bool suppressConsoleAttach,
+        bool suppressUnconfiguredAskPrompt,
+        bool suppressShellBasicRuleInheritance,
         CancellationToken ct)
     {
         bool suspended = TrySuspendProcess(childPid);
@@ -859,7 +916,9 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
                 ArgumentsJson: JsonSerializer.Serialize(new { command = commandLine }),
                 ArgumentsSummary: commandLine,
                 WorkspacePath: workspacePath,
-                AgentName: agentName);
+                AgentName: agentName,
+                SuppressUnconfiguredAskPrompt: suppressUnconfiguredAskPrompt,
+                SuppressShellBasicRuleInheritance: suppressShellBasicRuleInheritance);
 
             var outcome = await _policyEvaluator.EvaluateToolCallAsync(req, ct).ConfigureAwait(false);
             if (outcome.TelemetryDecision == TelemetryDecision.Blocked)
@@ -874,7 +933,19 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
                         ? blockReason
                         : $"[AegisX Guardrail] {blockReason}";
 
-                    if (_processController is not null)
+                    if (suppressConsoleAttach)
+                    {
+                        // Keep the parent TUI agent console untouched — terminate only the blocked child quietly.
+                        if (_processController is not null)
+                        {
+                            _processController.TerminateProcessTree(childPid, parentShellPid);
+                        }
+                        else
+                        {
+                            TryKillProcessTree(childPid);
+                        }
+                    }
+                    else if (_processController is not null)
                     {
                         _processController.WriteTerminalErrorAndTerminate(
                             childPid,
@@ -886,9 +957,8 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
                     else
                     {
                         _ = NtProcessReader.TryWriteRedirectedStderrSafe(childPid, terminalLine);
+                        TryKillProcessTree(childPid);
                     }
-
-                    TryKillProcessTree(childPid);
                 }
             }
             else if (suspended)
@@ -906,6 +976,95 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
                 TryResumeProcess(childPid);
             }
             throw;
+        }
+    }
+
+    internal static bool IsLaunchShimWrapperProcess(
+        int pid,
+        int parentPid,
+        string cleanExe,
+        IReadOnlyDictionary<int, int> liveParentByPid,
+        IReadOnlyDictionary<int, string> liveImageByPid)
+    {
+        var currentModule = NtProcessReader.ReadPebDetailsSafe(pid, includeEnvironment: false).ImagePathName;
+        if (string.Equals(cleanExe, "aegisx.launchshim", StringComparison.OrdinalIgnoreCase) ||
+            KernelProcessGraphService.IsAegisShimExecutablePath(currentModule))
+        {
+            return true;
+        }
+
+        // Also skip direct cmd.exe /d /c wrappers spawned immediately by AegisX.LaunchShim.
+        if (string.Equals(cleanExe, "cmd", StringComparison.OrdinalIgnoreCase) && parentPid > 4)
+        {
+            if (liveImageByPid.TryGetValue(parentPid, out var parentImg))
+            {
+                var parentClean = KernelProcessGraphService.NormalizeProcessName(parentImg);
+                var parentModule = NtProcessReader.ReadPebDetailsSafe(parentPid, includeEnvironment: false).ImagePathName;
+                if (string.Equals(parentClean, "aegisx.launchshim", StringComparison.OrdinalIgnoreCase) ||
+                    KernelProcessGraphService.IsAegisShimExecutablePath(parentModule))
+                {
+                    return true;
+                }
+            }
+        }
+
+        // Check up to 3 hops up for an active shim parent wrapping a batch script.
+        int cursor = parentPid;
+        var visited = new HashSet<int> { pid };
+        for (int depth = 0; depth < 3 && cursor > 4 && visited.Add(cursor); depth++)
+        {
+            if (liveImageByPid.TryGetValue(cursor, out var ancImg) &&
+                string.Equals(KernelProcessGraphService.NormalizeProcessName(ancImg), "aegisx.launchshim", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (!liveParentByPid.TryGetValue(cursor, out int nextParent))
+            {
+                break;
+            }
+            cursor = nextParent;
+        }
+
+        return false;
+    }
+
+    internal static void GetCustomizedShellPolicy(
+        AgentConfig? agent,
+        out bool hasExplicitExecBlock,
+        out bool hasExplicitExecAsk,
+        out bool hasShellRegex)
+    {
+        hasExplicitExecBlock = false;
+        hasExplicitExecAsk = false;
+        hasShellRegex = agent is not null && agent.ShellRegexPatterns.Count > 0;
+
+        if (agent is null)
+        {
+            return;
+        }
+
+        foreach (var perm in agent.Permissions)
+        {
+            if (!perm.IsCustomized)
+            {
+                continue;
+            }
+
+            var canonical = ToolActionMapper.NormalizeTool(perm.Tool);
+            if (!string.Equals(canonical, ToolActionMapper.ExecuteCommand, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (perm.Decision == PolicyRuleDecision.Block)
+            {
+                hasExplicitExecBlock = true;
+            }
+            else if (perm.Decision == PolicyRuleDecision.Ask)
+            {
+                hasExplicitExecAsk = true;
+            }
         }
     }
 
