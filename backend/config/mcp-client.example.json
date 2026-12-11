@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "aegisx-guarded-filesystem": {
+      "command": "AegisX.McpProxy.exe",
+      "args": [
+        "--agent",
+        "coder-agent",
+        "--pipe",
+        "\\\\.\\pipe\\aegisx-mcp",
+        "--target",
+        "npx",
+        "--",
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "C:\\Projects\\MyWorkspace"
+      ]
+    }
+  }
+}
