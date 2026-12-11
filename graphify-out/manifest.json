@@ -140,8 +140,8 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Backend.Tests/AegisX.Backend.Tests.csproj": {
-    "mtime": 1796930149.9340773,
-    "ast_hash": "14c9da67f57d5f631d2652860e076aac",
+    "mtime": 1797001544.347576,
+    "ast_hash": "6503997f2be72e0fcb606c3e6cc32f1a",
     "semantic_hash": ""
   },
   "backend/AegisX.Backend.Tests/HardenedPolicyAndDaemonTests.cs": {
@@ -175,8 +175,8 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Backend.sln": {
-    "mtime": 1796930149.8936603,
-    "ast_hash": "9e82695a43a6d4ff2e6950950f5cf7b4",
+    "mtime": 1797001552.6056075,
+    "ast_hash": "e7f5bf12e3704a4d5e6153fc27c27d17",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/AegisX.Daemon.csproj": {
@@ -205,13 +205,13 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Contracts/IServiceInterfaces.cs": {
-    "mtime": 1796930149.9016836,
-    "ast_hash": "73227c8671564b4c6b08aeab8f8804cc",
+    "mtime": 1797001582.0899496,
+    "ast_hash": "42a79afb1bfbeefe5e6b134651f1bf33",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Contracts/IpcWireContracts.cs": {
-    "mtime": 1796930149.9069571,
-    "ast_hash": "c02935352dd31783b7c68b9f95602eec",
+    "mtime": 1797005078.0648546,
+    "ast_hash": "23e70a4bab914c1be29881930dbbbb88",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Contracts/NdjsonPipeStream.cs": {
@@ -325,8 +325,8 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Program.cs": {
-    "mtime": 1796930149.8981724,
-    "ast_hash": "2f8b89b74749b1a1a702f2464b7d516f",
+    "mtime": 1797001642.342862,
+    "ast_hash": "0ecd261a0cb261a17e9e056fcb5f2f28",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Properties/launchSettings.json": {
@@ -335,8 +335,8 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Services/AgentDiscoveryService.cs": {
-    "mtime": 1796932049.0003614,
-    "ast_hash": "6bffb153732bfb011ba4721988dd5909",
+    "mtime": 1797001642.7543542,
+    "ast_hash": "6f4061c3153cd4f99bd6a58b8a57eaaa",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Services/ApprovalQueueService.cs": {
@@ -355,13 +355,13 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Services/HardenedPolicyEvaluator.cs": {
-    "mtime": 1796930149.9186947,
-    "ast_hash": "06263b1f93a14a30b5b35f0773564bb1",
+    "mtime": 1797005078.1923063,
+    "ast_hash": "02b5e452ebfe39251e698d5195280509",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Services/KernelProcessGraphService.cs": {
-    "mtime": 1796930149.9196951,
-    "ast_hash": "00e3b86e21498e94a72065896d0e54d9",
+    "mtime": 1797001642.6549337,
+    "ast_hash": "77900d0c90ec9b3b82ab1dc08ab1b39b",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Services/McpConfigWrapperService.cs": {
@@ -370,8 +370,8 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Services/PolicyEvaluationService.cs": {
-    "mtime": 1796930149.9212728,
-    "ast_hash": "71ab9ebe23d22969d18b09f1dce3167b",
+    "mtime": 1797005099.8661551,
+    "ast_hash": "871dafe7a76bd0b710c4d07f42e5a549",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Services/ProjectAttributionEngine.cs": {
@@ -405,8 +405,8 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Services/WorkspacePolicyService.cs": {
-    "mtime": 1796930149.9233723,
-    "ast_hash": "a6c86ed5d41784d37c0cd4febe4ca2f1",
+    "mtime": 1797001654.8216789,
+    "ast_hash": "6a7f38870f77b67981757620c48f1cfd",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Workers/AgentDiscoveryWorker.cs": {
@@ -420,8 +420,8 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Workers/ProjectFolderGuardWorker.cs": {
-    "mtime": 1796930149.925517,
-    "ast_hash": "2a50bbc73300cc63821d8184191430e6",
+    "mtime": 1797005078.454376,
+    "ast_hash": "283722ff1afacdaff0012c441963b100",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Workers/ProxyHeartbeatMonitorWorker.cs": {
@@ -645,33 +645,33 @@
     "semantic_hash": ""
   },
   "bin/x64/Debug/net8.0-windows10.0.22621.0/AegisX.deps.json": {
-    "mtime": 1796974649.797805,
-    "ast_hash": "68463ba83e850b3132d6cd6665014eea",
+    "mtime": 1797002193.7855096,
+    "ast_hash": "4f8770af142ce03ebe225f1d54aca838",
     "semantic_hash": ""
   },
   "bin/x64/Debug/net8.0-windows10.0.22621.0/AegisX.runtimeconfig.json": {
-    "mtime": 1796974649.8923905,
+    "mtime": 1797002193.7950513,
     "ast_hash": "f7a4ebfb2c2f7d4db3fcecf958ba448e",
     "semantic_hash": ""
   },
   "obj/AegisX.csproj.nuget.dgspec.json": {
-    "mtime": 1796974615.741255,
-    "ast_hash": "d1be2290d8a29bab36e279cc8ee03b1f",
+    "mtime": 1796997086.3284364,
+    "ast_hash": "8b1648a5c9611d5e63a2295d02fbdd7a",
     "semantic_hash": ""
   },
   "obj/project.assets.json": {
-    "mtime": 1796974615.7366676,
-    "ast_hash": "ea62f278e20f9ea36745edb7d80a23c3",
+    "mtime": 1796997086.3152473,
+    "ast_hash": "b79e0fc8da836508bb9f7987f769880b",
     "semantic_hash": ""
   },
   "obj/x64/Debug/net8.0-windows10.0.22621.0/.NETCoreApp,Version=v8.0.AssemblyAttributes.cs": {
-    "mtime": 1796973939.34056,
+    "mtime": 1796997079.0802345,
     "ast_hash": "9b225453b5a8008eefb62f6c5c66ce15",
     "semantic_hash": ""
   },
   "obj/x64/Debug/net8.0-windows10.0.22621.0/AegisX.AssemblyInfo.cs": {
-    "mtime": 1796973939.549335,
-    "ast_hash": "4811a1982c67c0b197bca4e12aec356c",
+    "mtime": 1796997079.234265,
+    "ast_hash": "3806344d91e4b13992dc24d6e8bdeb88",
     "semantic_hash": ""
   },
   "obj/x64/Debug/net8.0-windows10.0.22621.0/AegisX.GlobalUsings.g.cs": {
@@ -680,8 +680,8 @@
     "semantic_hash": ""
   },
   "obj/x64/Debug/net8.0-windows10.0.22621.0/AegisX.sourcelink.json": {
-    "mtime": 1796973939.5856316,
-    "ast_hash": "b7e139e2114dd0323a85373e92f84704",
+    "mtime": 1797002192.9279666,
+    "ast_hash": "97e169d6096d37f4d59453a10db2781a",
     "semantic_hash": ""
   },
   "obj/x64/Debug/net8.0-windows10.0.22621.0/App.g.cs": {
@@ -780,13 +780,13 @@
     "semantic_hash": ""
   },
   "obj/x64/Debug/net8.0-windows10.0.22621.0/input.json": {
-    "mtime": 1796974632.7402012,
-    "ast_hash": "60e1a8b502df7a5c88cd81958230a528",
+    "mtime": 1797005221.4528475,
+    "ast_hash": "a96d757a1581e043ad8c91f1aae2caa3",
     "semantic_hash": ""
   },
   "obj/x64/Debug/net8.0-windows10.0.22621.0/output.json": {
-    "mtime": 1796974643.3884914,
-    "ast_hash": "83b5e818f7514736fea9edbcdf10f356",
+    "mtime": 1797005227.5545921,
+    "ast_hash": "26f774a785b23db354258f19026e36d9",
     "semantic_hash": ""
   },
   "bin/x64/Debug/net8.0-windows10.0.22621.0/Microsoft.UI.Xaml/Assets/map.html": {
@@ -795,8 +795,8 @@
     "semantic_hash": ""
   },
   "obj/x64/Debug/net8.0-windows10.0.22621.0/AegisX.csproj.FileListAbsolute.txt": {
-    "mtime": 1796973945.8084834,
-    "ast_hash": "9f97b9d9105d3a9bf2e703b604d5d2a8",
+    "mtime": 1797002193.8764598,
+    "ast_hash": "aa8715133f86da96cf7bb901cd002f7e",
     "semantic_hash": ""
   },
   "obj/x64/Debug/net8.0-windows10.0.22621.0/MsixContent/Microsoft.UI.Xaml/Assets/map.html": {
@@ -837,6 +837,411 @@
   "Helpers/IBackNavigationHandler.cs": {
     "mtime": 1796974357.5417194,
     "ast_hash": "9b8a32b91ed236622a94df74177d7962",
+    "semantic_hash": ""
+  },
+  "backend/AegisX.Backend.Tests/OsLevelFolderGuardTests.cs": {
+    "mtime": 1797005136.8995247,
+    "ast_hash": "a7c0662ced90b43ac082cf76dab728a9",
+    "semantic_hash": ""
+  },
+  "backend/AegisX.Daemon/Native/ProcessTokenNative.cs": {
+    "mtime": 1797001582.1970818,
+    "ast_hash": "16fa952793de32fe9ceb2e9bf4846c8a",
+    "semantic_hash": ""
+  },
+  "backend/AegisX.Daemon/Services/AgentShimService.cs": {
+    "mtime": 1797005099.9915757,
+    "ast_hash": "93b4a2f15b744474d29d21bcbcca8584",
+    "semantic_hash": ""
+  },
+  "backend/AegisX.Daemon/Services/NtfsAgentGuardService.cs": {
+    "mtime": 1797002138.7037492,
+    "ast_hash": "7b709bb3cec44f89408de400f9e23345",
+    "semantic_hash": ""
+  },
+  "backend/AegisX.LaunchShim/AegisX.LaunchShim.csproj": {
+    "mtime": 1797001544.0166075,
+    "ast_hash": "23d26ff543ae2ce846f533fab768f056",
+    "semantic_hash": ""
+  },
+  "backend/AegisX.LaunchShim/Program.cs": {
+    "mtime": 1797001544.2363715,
+    "ast_hash": "38a0fbdbd65fc7733cd48bd3fc97ee8b",
+    "semantic_hash": ""
+  },
+  "backend/AegisX.LaunchShim/RestrictedTokenRunner.cs": {
+    "mtime": 1797005195.7072365,
+    "ast_hash": "1a43eb7dbc1eed9f956465b96df79941",
+    "semantic_hash": ""
+  },
+  "bin/x64/Debug/net8.0-windows10.0.22621.0/AegisX.runtimeconfig.dev.json": {
+    "mtime": 1797002193.7950513,
+    "ast_hash": "a939d83da2829646ebf9be69bda80626",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1796975609.509073,
+    "ast_hash": "0d9315cc5b74f8d7a041ab27e1868b33",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/.NETCoreApp,Version=v8.0.AssemblyAttributes.cs": {
+    "mtime": 1797005068.2933948,
+    "ast_hash": "9b225453b5a8008eefb62f6c5c66ce15",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/AegisX.AssemblyInfo.cs": {
+    "mtime": 1797005068.3027127,
+    "ast_hash": "3806344d91e4b13992dc24d6e8bdeb88",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/AegisX.GlobalUsings.g.cs": {
+    "mtime": 1797005064.828517,
+    "ast_hash": "9706b2dbf69f7db452e8b0d5baf54dcf",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/App.g.cs": {
+    "mtime": 1797005068.7648222,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/App.g.i.cs": {
+    "mtime": 1797005068.26932,
+    "ast_hash": "f7454a362ef5f5babd2b88a351f5e8ca",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/MainWindow.g.cs": {
+    "mtime": 1797005068.7648222,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/MainWindow.g.i.cs": {
+    "mtime": 1797005068.274853,
+    "ast_hash": "e198ab8cffc8c8556c8845ee8618d628",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/Styles/AegisTokens.g.i.cs": {
+    "mtime": 1797005068.2571895,
+    "ast_hash": "3f1697d09b5db568f6f85748efb50c09",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/Views/AgentMonitorPage.g.cs": {
+    "mtime": 1797005068.7648222,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/Views/AgentMonitorPage.g.i.cs": {
+    "mtime": 1797005068.2763517,
+    "ast_hash": "c6b73a40679956373ef17efe740453b4",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/Views/ApprovalDialog.g.cs": {
+    "mtime": 1797005068.7653325,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/Views/ApprovalDialog.g.i.cs": {
+    "mtime": 1797005068.2773514,
+    "ast_hash": "4744b0817ef7bd28ba6896b49f5cda92",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/Views/DashboardPage.g.cs": {
+    "mtime": 1797005068.7653325,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/Views/DashboardPage.g.i.cs": {
+    "mtime": 1797005068.277852,
+    "ast_hash": "6de90716e8131ffcf25da465dfe50f52",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/Views/ProjectsRulesPage.g.cs": {
+    "mtime": 1797005068.7653325,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/Views/ProjectsRulesPage.g.i.cs": {
+    "mtime": 1797005068.2783518,
+    "ast_hash": "9fa89c7d855f54083eda197debc28f8b",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/Views/RegisterFolderDialog.g.cs": {
+    "mtime": 1797005068.7658165,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/Views/RegisterFolderDialog.g.i.cs": {
+    "mtime": 1797005068.2788534,
+    "ast_hash": "0148a7c5b27353bf7afe9681e99727c2",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/Views/SettingsPage.g.cs": {
+    "mtime": 1797005068.7658165,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/Views/SettingsPage.g.i.cs": {
+    "mtime": 1797005068.2793517,
+    "ast_hash": "b4d8a02cc0ba7760b41395ee537ebae8",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/XamlTypeInfo.g.cs": {
+    "mtime": 1797005068.2853713,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/.NETCoreApp,Version=v8.0.AssemblyAttributes.cs": {
+    "mtime": 1797005076.193025,
+    "ast_hash": "9b225453b5a8008eefb62f6c5c66ce15",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/AegisX.AssemblyInfo.cs": {
+    "mtime": 1797005076.198529,
+    "ast_hash": "1507a9d18a78c714d083b907e1ccbf1f",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/AegisX.GlobalUsings.g.cs": {
+    "mtime": 1797005073.3277304,
+    "ast_hash": "9706b2dbf69f7db452e8b0d5baf54dcf",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/App.g.cs": {
+    "mtime": 1797005076.2367501,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/App.g.i.cs": {
+    "mtime": 1797005076.1744442,
+    "ast_hash": "f7454a362ef5f5babd2b88a351f5e8ca",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/MainWindow.g.cs": {
+    "mtime": 1797005076.2372508,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/MainWindow.g.i.cs": {
+    "mtime": 1797005076.1754448,
+    "ast_hash": "e198ab8cffc8c8556c8845ee8618d628",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/Styles/AegisTokens.g.i.cs": {
+    "mtime": 1797005076.1729345,
+    "ast_hash": "3f1697d09b5db568f6f85748efb50c09",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/Views/AgentMonitorPage.g.cs": {
+    "mtime": 1797005076.2372508,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/Views/AgentMonitorPage.g.i.cs": {
+    "mtime": 1797005076.1764443,
+    "ast_hash": "c6b73a40679956373ef17efe740453b4",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/Views/ApprovalDialog.g.cs": {
+    "mtime": 1797005076.2372508,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/Views/ApprovalDialog.g.i.cs": {
+    "mtime": 1797005076.1774447,
+    "ast_hash": "4744b0817ef7bd28ba6896b49f5cda92",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/Views/DashboardPage.g.cs": {
+    "mtime": 1797005076.23775,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/Views/DashboardPage.g.i.cs": {
+    "mtime": 1797005076.1779459,
+    "ast_hash": "6de90716e8131ffcf25da465dfe50f52",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/Views/ProjectsRulesPage.g.cs": {
+    "mtime": 1797005076.23775,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/Views/ProjectsRulesPage.g.i.cs": {
+    "mtime": 1797005076.1784458,
+    "ast_hash": "9fa89c7d855f54083eda197debc28f8b",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/Views/RegisterFolderDialog.g.cs": {
+    "mtime": 1797005076.238266,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/Views/RegisterFolderDialog.g.i.cs": {
+    "mtime": 1797005076.1794508,
+    "ast_hash": "0148a7c5b27353bf7afe9681e99727c2",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/Views/SettingsPage.g.cs": {
+    "mtime": 1797005076.238266,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/Views/SettingsPage.g.i.cs": {
+    "mtime": 1797005076.1855004,
+    "ast_hash": "b4d8a02cc0ba7760b41395ee537ebae8",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/XamlTypeInfo.g.cs": {
+    "mtime": 1797005076.188008,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/.NETCoreApp,Version=v8.0.AssemblyAttributes.cs": {
+    "mtime": 1797005072.4075217,
+    "ast_hash": "9b225453b5a8008eefb62f6c5c66ce15",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/AegisX.AssemblyInfo.cs": {
+    "mtime": 1797005072.4138613,
+    "ast_hash": "1507a9d18a78c714d083b907e1ccbf1f",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/AegisX.GlobalUsings.g.cs": {
+    "mtime": 1797005069.502401,
+    "ast_hash": "9706b2dbf69f7db452e8b0d5baf54dcf",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/App.g.cs": {
+    "mtime": 1797005073.1048088,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/App.g.i.cs": {
+    "mtime": 1797005072.3944921,
+    "ast_hash": "f7454a362ef5f5babd2b88a351f5e8ca",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/MainWindow.g.cs": {
+    "mtime": 1797005073.1053104,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/MainWindow.g.i.cs": {
+    "mtime": 1797005072.3944921,
+    "ast_hash": "e198ab8cffc8c8556c8845ee8618d628",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/Styles/AegisTokens.g.i.cs": {
+    "mtime": 1797005072.392482,
+    "ast_hash": "3f1697d09b5db568f6f85748efb50c09",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/Views/AgentMonitorPage.g.cs": {
+    "mtime": 1797005073.1053104,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/Views/AgentMonitorPage.g.i.cs": {
+    "mtime": 1797005072.3965003,
+    "ast_hash": "c6b73a40679956373ef17efe740453b4",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/Views/ApprovalDialog.g.cs": {
+    "mtime": 1797005073.105812,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/Views/ApprovalDialog.g.i.cs": {
+    "mtime": 1797005072.3970008,
+    "ast_hash": "4744b0817ef7bd28ba6896b49f5cda92",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/Views/DashboardPage.g.cs": {
+    "mtime": 1797005073.106306,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/Views/DashboardPage.g.i.cs": {
+    "mtime": 1797005072.3975015,
+    "ast_hash": "6de90716e8131ffcf25da465dfe50f52",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/Views/ProjectsRulesPage.g.cs": {
+    "mtime": 1797005073.106306,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/Views/ProjectsRulesPage.g.i.cs": {
+    "mtime": 1797005072.3980012,
+    "ast_hash": "9fa89c7d855f54083eda197debc28f8b",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/Views/RegisterFolderDialog.g.cs": {
+    "mtime": 1797005073.1077483,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/Views/RegisterFolderDialog.g.i.cs": {
+    "mtime": 1797005072.3985014,
+    "ast_hash": "0148a7c5b27353bf7afe9681e99727c2",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/Views/SettingsPage.g.cs": {
+    "mtime": 1797005073.1083162,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/Views/SettingsPage.g.i.cs": {
+    "mtime": 1797005072.3995051,
+    "ast_hash": "b4d8a02cc0ba7760b41395ee537ebae8",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/XamlTypeInfo.g.cs": {
+    "mtime": 1797005072.4020777,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/MsixContent/Microsoft.UI.Xaml/Assets/map.html": {
+    "mtime": 1731606448.0,
+    "ast_hash": "99d3c163d4657e53fe4249e2d8835402",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/MsixContent/Microsoft.UI.Xaml/Assets/map.html": {
+    "mtime": 1731606448.0,
+    "ast_hash": "99d3c163d4657e53fe4249e2d8835402",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/MsixContent/Microsoft.UI.Xaml/Assets/map.html": {
+    "mtime": 1731606442.0,
+    "ast_hash": "99d3c163d4657e53fe4249e2d8835402",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/MsixContent/Microsoft.UI.Xaml/Assets/NoiseAsset_256x256_PNG.png": {
+    "mtime": 1731606448.0,
+    "ast_hash": "81f27726c45346351eca125bd062e9a7",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Debug/net8.0-windows10.0.22621.0/MsixContent/WindowsAppRuntime.png": {
+    "mtime": 1731606448.0,
+    "ast_hash": "0c611d40aa8095ae7f100e96bad42e74",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/MsixContent/Microsoft.UI.Xaml/Assets/NoiseAsset_256x256_PNG.png": {
+    "mtime": 1731606448.0,
+    "ast_hash": "81f27726c45346351eca125bd062e9a7",
+    "semantic_hash": ""
+  },
+  "obj/ARM64/Release/net8.0-windows10.0.22621.0/MsixContent/WindowsAppRuntime.png": {
+    "mtime": 1731606448.0,
+    "ast_hash": "0c611d40aa8095ae7f100e96bad42e74",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/MsixContent/Microsoft.UI.Xaml/Assets/NoiseAsset_256x256_PNG.png": {
+    "mtime": 1731606442.0,
+    "ast_hash": "81f27726c45346351eca125bd062e9a7",
+    "semantic_hash": ""
+  },
+  "obj/x64/Release/net8.0-windows10.0.22621.0/MsixContent/WindowsAppRuntime.png": {
+    "mtime": 1731606442.0,
+    "ast_hash": "0c611d40aa8095ae7f100e96bad42e74",
     "semantic_hash": ""
   }
 }
