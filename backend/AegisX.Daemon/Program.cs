@@ -42,6 +42,8 @@ public static class Program
         builder.Services.AddSingleton<IPolicyEvaluationService, PolicyEvaluationService>();
         builder.Services.AddSingleton<IApprovalQueueService, ApprovalQueueService>();
         builder.Services.AddSingleton<McpConfigWrapperService>();
+        builder.Services.AddSingleton<IWorkspaceOsGuard, NtfsAgentGuardService>();
+        builder.Services.AddSingleton<IAgentShimService, AgentShimService>();
         builder.Services.AddSingleton(sp => new WorkspaceClassFolderSyncService(
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<WorkspaceClassFolderSyncService>>(),
             syncGlobalAgyHooks: true));
@@ -52,6 +54,7 @@ public static class Program
         builder.Services.AddSingleton<ProjectAttributionEngine>();
         builder.Services.AddSingleton<DesktopAppTaskTracker>();
         builder.Services.AddSingleton<IAgentDiscoveryService, AgentDiscoveryService>();
+        builder.Services.AddSingleton<IProcessTokenInspector, ProcessTokenNative>();
         builder.Services.AddSingleton<IProcessExecutionController, ProcessControlNative>();
         builder.Services.AddSingleton<ICliExecutionGuardService, CliExecutionGuardService>();
 
@@ -74,7 +77,13 @@ public static class Program
 
         await host.Services.GetRequiredService<SchemaBootstrapper>().EnsureInitializedAsync().ConfigureAwait(false);
         host.Services.GetRequiredService<IWorkspaceGuardrailStore>().WarmUp();
-        host.Services.GetRequiredService<IRuleSnapshotCache>().ReloadFromStore();
+        var ruleSnapshot = host.Services.GetRequiredService<IRuleSnapshotCache>().ReloadFromStore();
+        await host.Services.GetRequiredService<IWorkspaceOsGuard>()
+            .SyncAllWorkspacesAsync(ruleSnapshot.Workspaces)
+            .ConfigureAwait(false);
+        await host.Services.GetRequiredService<IAgentShimService>()
+            .EnsureShimsSynchronizedAsync()
+            .ConfigureAwait(false);
         await host.Services.GetRequiredService<ICliExecutionGuardService>().InitializeAsync().ConfigureAwait(false);
 
         await host.RunAsync().ConfigureAwait(false);
