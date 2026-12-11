@@ -274,7 +274,8 @@ public sealed class KernelProcessGraphService
                 isShellDescendant ||
                 WrapperAndShimProcesses.Contains(cleanName) ||
                 additionalInspectableExecutables.Contains(cleanName) ||
-                string.Equals(cleanName, "aegisx.mcpproxy", StringComparison.OrdinalIgnoreCase);
+                string.Equals(cleanName, "aegisx.mcpproxy", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(cleanName, "aegisx.launchshim", StringComparison.OrdinalIgnoreCase);
 
             string? imagePath = null;
             string? cmdLine = null;
@@ -359,7 +360,7 @@ public sealed class KernelProcessGraphService
             _initialShellCwd.TryRemove(cachedPid, out _);
 
             if (_processCache.TryRemove(cachedPid, out var exited) &&
-                (IsShimOrShellName(exited.ProcessName) || exited.ParentPid is > 0))
+                (IsShimOrShellNode(exited.ProcessName, exited.MainModulePath) || exited.ParentPid is > 0))
             {
                 long ticks = GetCreateTimeTicks(exited.StartTimeUtc);
                 _shimTombstones[(exited.Pid, ticks)] = new ShimTombstone(
@@ -384,7 +385,7 @@ public sealed class KernelProcessGraphService
     internal void EvictPid(int pid)
     {
         if (_processCache.TryRemove(pid, out var exited) &&
-            (IsShimOrShellName(exited.ProcessName) || exited.ParentPid is > 0))
+            (IsShimOrShellNode(exited.ProcessName, exited.MainModulePath) || exited.ParentPid is > 0))
         {
             long ticks = GetCreateTimeTicks(exited.StartTimeUtc);
             _shimTombstones[(exited.Pid, ticks)] = new ShimTombstone(
@@ -703,6 +704,36 @@ public sealed class KernelProcessGraphService
         return trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
             ? trimmed[..^4]
             : trimmed;
+    }
+
+    private static bool IsShimOrShellNode(string cleanName, string? mainModulePath) =>
+        IsShimOrShellName(cleanName) || IsAegisShimExecutablePath(mainModulePath);
+
+    internal static bool IsAegisShimExecutablePath(string? modulePath)
+    {
+        if (string.IsNullOrWhiteSpace(modulePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                return false;
+            }
+
+            var shimsDir = Path.GetFullPath(Path.Combine(localAppData, "AegisX", "shims"));
+            var prefix = shimsDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) +
+                Path.DirectorySeparatorChar;
+            var full = Path.GetFullPath(modulePath.Trim().Trim('"'));
+            return full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static bool IsShimOrShellName(string cleanName) =>
