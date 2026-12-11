@@ -1,0 +1,171 @@
+<Window
+    x:Class="AegisX.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="AegisX — Developer Security Console">
+
+    <Grid x:Name="RootGrid" Background="{ThemeResource AegisBackgroundBrush}">
+        <Grid.RowDefinitions>
+            <!-- Compact 32 DIP Native Windows 11 Custom Drag TitleBar -->
+            <RowDefinition Height="32" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Custom Title Bar Region -->
+        <Grid x:Name="AppTitleBar"
+              Grid.Row="0"
+              Background="{ThemeResource AegisSurfaceBrush}"
+              BorderBrush="{ThemeResource AegisBorderBrush}"
+              BorderThickness="0,0,0,1"
+              Padding="14,0">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Image Source="ms-appx:///aegis-logo.ico" Width="16" Height="16" />
+                <TextBlock Text="AegisX — Developer Security Console"
+                           FontFamily="{StaticResource AegisSansFont}"
+                           FontSize="12"
+                           Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Main App Shell: 220 DIP Left Rail + Fluid Content Frame -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="220" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Persistent Left Navigation Rail -->
+            <Grid Grid.Column="0"
+                  Background="{ThemeResource AegisSurfaceBrush}"
+                  BorderBrush="{ThemeResource AegisBorderBrush}"
+                  BorderThickness="0,0,1,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Brand Header -->
+                <Border Grid.Row="0"
+                        Padding="16"
+                        BorderBrush="{ThemeResource AegisBorderBrush}"
+                        BorderThickness="0,0,0,1">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Border Width="28" Height="28"
+                                CornerRadius="6"
+                                Background="{ThemeResource SurfaceContainerHighBrush}"
+                                BorderBrush="{ThemeResource OutlineVariantBrush}"
+                                BorderThickness="1">
+                            <Image Source="ms-appx:///aegis-logo.ico" Width="20" Height="20" />
+                        </Border>
+                        <TextBlock Text="AegisX"
+                                   VerticalAlignment="Center"
+                                   Style="{StaticResource TitleMdStyle}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Primary Navigation Items -->
+                <StackPanel Grid.Row="1" Padding="8" Spacing="4">
+                    <Button x:Name="NavDashboardBtn"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="12,8"
+                            CornerRadius="6"
+                            Click="OnNavClick"
+                            Tag="Dashboard">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon x:Name="NavDashboardIcon" Glyph="&#xF0E2;" FontSize="15" />
+                            <TextBlock x:Name="NavDashboardText" Text="Dashboard" FontSize="12" FontWeight="Medium" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button x:Name="NavMonitorBtn"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="12,8"
+                            CornerRadius="6"
+                            Click="OnNavClick"
+                            Tag="AgentMonitor">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon x:Name="NavMonitorIcon" Glyph="&#xE756;" FontSize="15" />
+                            <TextBlock x:Name="NavMonitorText" Text="Agent Monitor" FontSize="12" FontWeight="Medium" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button x:Name="NavProjectsBtn"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="12,8"
+                            CornerRadius="6"
+                            Click="OnNavClick"
+                            Tag="ProjectsRules">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon x:Name="NavProjectsIcon" Glyph="&#xE8B7;" FontSize="15" />
+                            <TextBlock x:Name="NavProjectsText" Text="Projects &amp; Rules" FontSize="12" FontWeight="Medium" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <!-- Footer Status & Settings -->
+                <Border Grid.Row="2"
+                        Padding="8"
+                        BorderBrush="{ThemeResource AegisBorderBrush}"
+                        BorderThickness="0,1,0,0">
+                    <StackPanel Spacing="8">
+                        <Border Padding="12,6"
+                                CornerRadius="6"
+                                Background="{ThemeResource SurfaceContainerLowBrush}"
+                                BorderBrush="{ThemeResource AegisBorderBrush}"
+                                BorderThickness="1">
+                            <StackPanel Orientation="Horizontal" Spacing="8" DataContext="{x:Bind ViewModel}" ToolTipService.ToolTip="{Binding PipeStatusText}">
+                                <Ellipse Width="8" Height="8"
+                                         Fill="{Binding PipeConnected, Converter={StaticResource BoolToAllowedOrBlockedBrushConverter}}" />
+                                <TextBlock Text="{Binding PipeStatusText}"
+                                           FontSize="12"
+                                           TextTrimming="CharacterEllipsis"
+                                           MaxWidth="156"
+                                           Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Button x:Name="NavSettingsBtn"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Left"
+                                Padding="12,8"
+                                CornerRadius="6"
+                                Click="OnNavClick"
+                                Tag="Settings">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon x:Name="NavSettingsIcon" Glyph="&#xE713;" FontSize="15" />
+                                <TextBlock x:Name="NavSettingsText" Text="Settings" FontSize="12" FontWeight="Medium" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Fluid Content Frame + Non-Blocking Error Banner -->
+            <Grid Grid.Column="1" Background="Transparent">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <InfoBar x:Name="GlobalErrorInfoBar"
+                         Grid.Row="0"
+                         Margin="24,16,24,0"
+                         IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
+                         Severity="Error"
+                         Title="Backend / Policy Notice"
+                         Message="{x:Bind ViewModel.LastErrorMessage, Mode=OneWay}"
+                         CloseButtonClick="OnErrorBannerClosed">
+                    <InfoBar.ActionButton>
+                        <Button Content="Reconnect" Click="OnReconnectDaemonClick" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+
+                <Frame x:Name="ContentFrame" Grid.Row="1" />
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>
