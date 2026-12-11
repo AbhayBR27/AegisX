@@ -1,0 +1,645 @@
+<Page
+    x:Class="AegisX.Views.AgentMonitorPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:contracts="using:AegisX.Daemon.Contracts"
+    xmlns:models="using:AegisX.Models"
+    Background="{ThemeResource AegisBackgroundBrush}">
+
+    <Grid Padding="24" RowSpacing="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Page Header -->
+        <Grid Grid.Row="0" Padding="0,0,0,16" BorderBrush="{ThemeResource AegisBorderBrush}" BorderThickness="0,0,0,1">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Agent Monitor" Style="{StaticResource HeadlineMdStyle}" />
+                <TextBlock Text="Real-time MCP tool call interception and active agent proxy controls."
+                           Style="{StaticResource BodySmStyle}" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" VerticalAlignment="Center">
+                
+                <DropDownButton x:Name="BlockAgentsButton"
+                                Content="{x:Bind ViewModel.BlockAgentsButtonText, Mode=OneWay}"
+                                ToolTipService.ToolTip="System-wide execution policy for Agentic CLI processes (Allow, Ask User, or Block)">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <ToggleMenuFlyoutItem Text="Allow — Let CLI agents run normally"
+                                                  IsChecked="{x:Bind ViewModel.IsCliModeAllow, Mode=OneWay}"
+                                                  Tag="Allow"
+                                                  Click="OnCliExecutionModeMenuClick" />
+                            <ToggleMenuFlyoutItem Text="Ask User — Pause new CLIs &amp; prompt"
+                                                  IsChecked="{x:Bind ViewModel.IsCliModeAskUser, Mode=OneWay}"
+                                                  Tag="AskUser"
+                                                  Click="OnCliExecutionModeMenuClick" />
+                            <ToggleMenuFlyoutItem Text="Block — Terminate &amp; block all CLI agents"
+                                                  IsChecked="{x:Bind ViewModel.IsCliModeBlock, Mode=OneWay}"
+                                                  Tag="Block"
+                                                  Click="OnCliExecutionModeMenuClick" />
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+                <Button Content="Pending Approval"
+                        Style="{StaticResource AegisAskButtonStyle}"
+                        Visibility="{x:Bind ViewModel.HasPendingApproval, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                        Click="OnOpenPendingApprovalClick" />
+                <Button Content="Test MCP Call"
+                        Style="{StaticResource AegisSecondaryButtonStyle}"
+                        Click="OnToggleSimulatorClick" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Collapsible Test MCP Call Bar -->
+        <Border x:Name="SimulatorPanel"
+                Grid.Row="1"
+                Visibility="Collapsed"
+                CornerRadius="8"
+                Background="{ThemeResource AegisSurfaceBrush}"
+                BorderBrush="{ThemeResource AegisBorderBrush}"
+                BorderThickness="1"
+                Padding="16">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="220" />
+                    <ColumnDefinition Width="170" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock Text="AGENT" Style="{StaticResource LabelSmStyle}" />
+                    <ComboBox x:Name="SimAgentCombo"
+                              HorizontalAlignment="Stretch"
+                              DisplayMemberPath="Name" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Spacing="4">
+                    <TextBlock Text="MCP TOOL" Style="{StaticResource LabelSmStyle}" />
+                    <ComboBox x:Name="SimToolCombo" HorizontalAlignment="Stretch" SelectedIndex="3">
+                        <ComboBoxItem Content="read_file" />
+                        <ComboBoxItem Content="write_file" />
+                        <ComboBoxItem Content="delete_file" />
+                        <ComboBoxItem Content="execute_command" />
+                    </ComboBox>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Spacing="4">
+                    <TextBlock Text="ARGUMENTS / TARGET PATH" Style="{StaticResource LabelSmStyle}" />
+                    <TextBox x:Name="SimArgsBox"
+                             Text="dotnet test ./tests/Api.Tests"
+                             FontFamily="{StaticResource AegisMonoFont}"
+                             Style="{StaticResource AegisInputTextBoxStyle}" />
+                </StackPanel>
+
+                <Button Grid.Column="3"
+                        Content="Dispatch Call"
+                        VerticalAlignment="Bottom"
+                        IsEnabled="{x:Bind ViewModel.HasSelectedAgent, Mode=OneWay}"
+                        Style="{StaticResource AegisPrimaryButtonStyle}"
+                        Click="OnDispatchCallClick" />
+            </Grid>
+        </Border>
+
+        <!-- Live Running System Agents & Active Proxies -->
+        <StackPanel Grid.Row="2" Spacing="16">
+            <!-- Live OS AI Agents (Incremental Zero-Flicker Stream) -->
+            <StackPanel Spacing="10">
+                <Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Ellipse Width="8" Height="8" Fill="{ThemeResource AllowedBrush}" />
+                        <Border Padding="6,2"
+                                CornerRadius="4"
+                                Background="{ThemeResource AllowedContainerBrush}">
+                            <TextBlock Text="LIVE"
+                                       FontFamily="{StaticResource AegisSansFont}"
+                                       FontSize="10"
+                                       FontWeight="Bold"
+                                       Foreground="{ThemeResource OnAllowedContainerBrush}" />
+                        </Border>
+                        <TextBlock Text="{x:Bind ViewModel.LiveAgentsHeading, Mode=OneWay}" Style="{StaticResource LabelSmStyle}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Border Padding="3"
+                                Background="{ThemeResource SurfaceContainerLowBrush}"
+                                BorderBrush="{ThemeResource AegisBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Button x:Name="ArchetypeAllBtn"
+                                        Content="{x:Bind ViewModel.AgentFilterAllLabel, Mode=OneWay}"
+                                        Padding="10,3"
+                                        FontSize="11"
+                                        CornerRadius="5"
+                                        Tag="All"
+                                        Click="OnAgentArchetypeFilterClick" />
+                                <Button x:Name="ArchetypeIdeBtn"
+                                        Content="{x:Bind ViewModel.AgentFilterIdeLabel, Mode=OneWay}"
+                                        Padding="10,3"
+                                        FontSize="11"
+                                        CornerRadius="5"
+                                        Tag="Agentic IDE"
+                                        Click="OnAgentArchetypeFilterClick" />
+                                <Button x:Name="ArchetypeAppBtn"
+                                        Content="{x:Bind ViewModel.AgentFilterAppLabel, Mode=OneWay}"
+                                        Padding="10,3"
+                                        FontSize="11"
+                                        CornerRadius="5"
+                                        Tag="Agentic App"
+                                        Click="OnAgentArchetypeFilterClick" />
+                                <Button x:Name="ArchetypeCliBtn"
+                                        Content="{x:Bind ViewModel.AgentFilterCliLabel, Mode=OneWay}"
+                                        Padding="10,3"
+                                        FontSize="11"
+                                        CornerRadius="5"
+                                        Tag="Agentic CLI"
+                                        Click="OnAgentArchetypeFilterClick" />
+                            </StackPanel>
+                        </Border>
+                        <Button Content="Refresh"
+                                Style="{StaticResource AegisSecondaryButtonStyle}"
+                                Click="OnRefreshLiveAgentsClick" />
+                    </StackPanel>
+                </Grid>
+
+                <Border CornerRadius="8"
+                        Background="{ThemeResource AskContainerBrush}"
+                        BorderBrush="{ThemeResource AegisBorderBrush}"
+                        BorderThickness="1"
+                        Padding="14"
+                        Visibility="{x:Bind ViewModel.HasPendingCliApprovals, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="{x:Bind ViewModel.PendingCliBannerHeader, Mode=OneWay}"
+                                   FontFamily="{StaticResource AegisSansFont}"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{ThemeResource OnAskContainerBrush}" />
+                        <ItemsControl ItemsSource="{x:Bind ViewModel.PendingCliApprovals, Mode=OneWay}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="contracts:CliApprovalPromptDto">
+                                    <Border Margin="0,4,0,0"
+                                            Padding="10,8"
+                                            CornerRadius="6"
+                                            Background="{ThemeResource AegisSurfaceBrush}"
+                                            BorderBrush="{ThemeResource AegisBorderBrush}"
+                                            BorderThickness="1">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Spacing="3" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <TextBlock Text="{x:Bind AgentName}"
+                                                               FontFamily="{StaticResource AegisSansFont}"
+                                                               FontSize="12"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{ThemeResource AegisTextBrush}" />
+                                                    <TextBlock Text="{x:Bind ProcessName}"
+                                                               Style="{StaticResource MonoSmStyle}" />
+                                                    <TextBlock Style="{StaticResource MonoSmStyle}"
+                                                               Foreground="{ThemeResource OnSurfaceVariantBrush}">
+                                                        <Run Text="PID " /><Run Text="{x:Bind Pid}" />
+                                                    </TextBlock>
+                                                    <TextBlock Style="{StaticResource BodySmStyle}"
+                                                               Foreground="{ThemeResource OnSurfaceVariantBrush}">
+                                                        <Run Text="via " /><Run Text="{x:Bind TerminalHost}" /><Run Text=" · " /><Run Text="{x:Bind ShellProcess}" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <TextBlock Style="{StaticResource BodySmStyle}"
+                                                           TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{x:Bind ProjectName}" FontWeight="SemiBold" Foreground="{ThemeResource AegisTextBrush}" />
+                                                    <Run Text=" • " Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+                                                    <Run Text="{x:Bind ProjectPath}" FontFamily="{StaticResource AegisMonoFont}" Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+                                                </TextBlock>
+                                                <TextBlock Text="{x:Bind CommandLine}"
+                                                           Style="{StaticResource MonoSmStyle}"
+                                                           Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                <Button Content="Allow"
+                                                        Style="{StaticResource AegisPrimaryButtonStyle}"
+                                                        Tag="{x:Bind RequestId}"
+                                                        Click="OnAllowPendingCliClick" />
+                                                <Button Content="Block"
+                                                        Style="{StaticResource AegisDestructiveButtonStyle}"
+                                                        Tag="{x:Bind RequestId}"
+                                                        Click="OnBlockPendingCliClick" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border CornerRadius="8"
+                        Background="{ThemeResource AegisSurfaceBrush}"
+                        BorderBrush="{ThemeResource AegisBorderBrush}"
+                        BorderThickness="1"
+                        Padding="16"
+                        Visibility="{x:Bind ViewModel.DetectedAgents.Count, Mode=OneWay, Converter={StaticResource IntZeroToVisibilityConverter}}">
+                    <TextBlock Text="No AI agent processes currently active on this PC. Launch Claude Code, Cursor, Antigravity, Ollama, or any AI script to inspect it live."
+                               Style="{StaticResource BodyMdStyle}"
+                               Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+                </Border>
+
+                <Border CornerRadius="8"
+                        Background="{ThemeResource AegisSurfaceBrush}"
+                        BorderBrush="{ThemeResource AegisBorderBrush}"
+                        BorderThickness="1"
+                        Padding="16"
+                        Visibility="{x:Bind ViewModel.ShowNoMatchingFilteredAgentsEmptyState, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <TextBlock Text="No active AI agents match the selected category filter."
+                               Style="{StaticResource BodyMdStyle}"
+                               Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+                </Border>
+
+                <Border CornerRadius="8"
+                        Background="{ThemeResource AegisSurfaceBrush}"
+                        BorderBrush="{ThemeResource AegisBorderBrush}"
+                        BorderThickness="1"
+                        Visibility="{x:Bind ViewModel.HasFilteredDetectedAgents, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{x:Bind ViewModel.FilteredDetectedAgents}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="models:AgentItemViewModel">
+                                    <Grid Padding="14,10" BorderBrush="{ThemeResource AegisBorderBrush}" BorderThickness="0,0,0,1" ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="2*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <Ellipse Grid.Column="0"
+                                                 Width="8"
+                                                 Height="8"
+                                                 VerticalAlignment="Center"
+                                                 Fill="{x:Bind IsGuarded, Mode=OneWay, Converter={StaticResource BoolToGuardedDotBrushConverter}}" />
+
+                                        <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{x:Bind PrimaryDisplayName, Mode=OneWay}" Style="{StaticResource TitleSmStyle}" />
+                                                <Border Padding="7,2"
+                                                        CornerRadius="10"
+                                                        Background="{x:Bind AgentArchetype, Mode=OneWay, Converter={StaticResource ArchetypeToBackgroundBrushConverter}}"
+                                                        BorderBrush="{x:Bind AgentArchetype, Mode=OneWay, Converter={StaticResource ArchetypeToBorderBrushConverter}}"
+                                                        BorderThickness="1"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{x:Bind AgentArchetype, Mode=OneWay}"
+                                                               FontFamily="{StaticResource AegisSansFont}"
+                                                               FontSize="10"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{x:Bind AgentArchetype, Mode=OneWay, Converter={StaticResource ArchetypeToForegroundBrushConverter}}" />
+                                                </Border>
+                                                <TextBlock Text="{x:Bind HostAppDisplayText, Mode=OneWay}"
+                                                           Visibility="{x:Bind HasHostApp, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                           Style="{StaticResource BodySmStyle}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                           VerticalAlignment="Center" />
+                                                <Border Padding="6,1"
+                                                        CornerRadius="4"
+                                                        Background="{ThemeResource SurfaceContainerLowBrush}"
+                                                        BorderBrush="{ThemeResource AegisBorderBrush}"
+                                                        BorderThickness="1"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{x:Bind SourceType, Mode=OneWay}"
+                                                               FontFamily="{StaticResource AegisSansFont}"
+                                                               FontSize="10"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{ThemeResource OnSurfaceContainerLowBrush}" />
+                                                </Border>
+                                                <Border Padding="6,1"
+                                                        CornerRadius="4"
+                                                        Background="{ThemeResource AskContainerBrush}"
+                                                        BorderBrush="{ThemeResource AegisBorderBrush}"
+                                                        BorderThickness="1"
+                                                        Visibility="{x:Bind HasActiveTaskName, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{x:Bind ActiveTaskName, Mode=OneWay}"
+                                                               FontFamily="{StaticResource AegisSansFont}"
+                                                               FontSize="10"
+                                                               Foreground="{ThemeResource OnAskContainerBrush}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               MaxWidth="160" />
+                                                </Border>
+                                                <TextBlock Text="{x:Bind LineageText, Mode=OneWay}"
+                                                           Visibility="{x:Bind HasLineage, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                           Style="{StaticResource BodySmStyle}"
+                                                           Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                           VerticalAlignment="Center" />
+                                                <Border Padding="6,1"
+                                                        CornerRadius="4"
+                                                        Background="{ThemeResource ApprovedContainerBrush}"
+                                                        Visibility="{x:Bind HasAttachedMcp, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{x:Bind AttachedMcpBadgeText, Mode=OneWay}"
+                                                               FontFamily="{StaticResource AegisSansFont}"
+                                                               FontSize="10"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{ThemeResource OnApprovedContainerBrush}" />
+                                                </Border>
+                                                <TextBlock Text="{x:Bind PidText}" Style="{StaticResource MonoSmStyle}" Foreground="{ThemeResource OnSurfaceVariantBrush}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <Grid ColumnSpacing="6">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0"
+                                                           Text="{x:Bind ProjectName, Mode=OneWay}"
+                                                           FontFamily="{StaticResource AegisSansFont}"
+                                                           FontSize="12"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{ThemeResource AegisTextBrush}"
+                                                           VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1"
+                                                           Text="•"
+                                                           Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                           VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="2"
+                                                           Text="{x:Bind ProjectPath, Mode=OneWay}"
+                                                           Style="{StaticResource MonoSmStyle}"
+                                                           Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           VerticalAlignment="Center"
+                                                           ToolTipService.ToolTip="{x:Bind ProjectPath, Mode=OneWay}" />
+                                                <Border Grid.Column="3"
+                                                        Padding="5,0"
+                                                        CornerRadius="3"
+                                                        Background="{ThemeResource SurfaceContainerLowBrush}"
+                                                        BorderBrush="{ThemeResource AegisBorderBrush}"
+                                                        BorderThickness="1"
+                                                        Visibility="{x:Bind HasAttributionSource, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{x:Bind AttributionSource, Mode=OneWay}"
+                                                               FontFamily="{StaticResource AegisSansFont}"
+                                                               FontSize="10"
+                                                               Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+                                                </Border>
+                                            </Grid>
+                                        </StackPanel>
+
+                                        <TextBlock Grid.Column="2"
+                                                   Text="{x:Bind ProviderOrPort, Mode=OneWay}"
+                                                   Visibility="{x:Bind HasProviderOrPort, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                   Style="{StaticResource MonoSmStyle}"
+                                                   Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                   VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Column="3"
+                                                   Text="{x:Bind ActiveToolCountText, Mode=OneWay}"
+                                                   HorizontalAlignment="Right"
+                                                   Style="{StaticResource MonoSmStyle}"
+                                                   Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                                                   VerticalAlignment="Center" />
+
+                                        <Border Grid.Column="4"
+                                                Padding="8,2"
+                                                CornerRadius="4"
+                                                VerticalAlignment="Center"
+                                                Background="{x:Bind IsGuarded, Mode=OneWay, Converter={StaticResource BoolToGuardedBackgroundBrushConverter}}">
+                                            <TextBlock Text="{x:Bind ProtectionLabel, Mode=OneWay}"
+                                                       FontFamily="{StaticResource AegisSansFont}"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{x:Bind IsGuarded, Mode=OneWay, Converter={StaticResource BoolToGuardedForegroundBrushConverter}}" />
+                                        </Border>
+
+                                        <Button Grid.Column="5"
+                                                Content="Guard Project"
+                                                Padding="10,4"
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource AegisPrimaryButtonStyle}"
+                                                Visibility="{x:Bind IsGuarded, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"
+                                                Tag="{x:Bind}"
+                                                Click="OnGuardLiveAgentClick" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Border>
+            </StackPanel>
+
+            <!-- Active Proxies Strip -->
+            <StackPanel Spacing="12">
+                <Grid>
+                    <TextBlock Text="{x:Bind ViewModel.ActiveProxiesHeading, Mode=OneWay}" Style="{StaticResource LabelSmStyle}" VerticalAlignment="Center" />
+                    <Button Content="Restart Proxies"
+                            HorizontalAlignment="Right"
+                            Style="{StaticResource AegisSecondaryButtonStyle}"
+                            Visibility="{x:Bind ViewModel.ActiveProxies.Count, Mode=OneWay, Converter={StaticResource IntZeroToVisibilityConverter}}"
+                            Click="OnRestartProxiesClick" />
+                </Grid>
+
+                <Border CornerRadius="8"
+                        Background="{ThemeResource AegisSurfaceBrush}"
+                        BorderBrush="{ThemeResource AegisBorderBrush}"
+                        BorderThickness="1"
+                        Padding="16"
+                        Visibility="{x:Bind ViewModel.ActiveProxies.Count, Mode=OneWay, Converter={StaticResource IntZeroToVisibilityConverter}}">
+                    <TextBlock Text="All local MCP agent proxies are terminated. Restart proxies to resume interception."
+                               Style="{StaticResource BodyMdStyle}"
+                               Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+                </Border>
+
+                <ItemsControl ItemsSource="{x:Bind ViewModel.ActiveProxies}"
+                              Visibility="{x:Bind ViewModel.ActiveProxies.Count, Mode=OneWay, Converter={StaticResource IntZeroToVisibilityConverter}, ConverterParameter=NonZero}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VariableSizedWrapGrid Orientation="Horizontal" ItemWidth="540" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="models:ActiveProxy">
+                            <Border Margin="0,0,16,0"
+                                    CornerRadius="8"
+                                    Background="{ThemeResource AegisSurfaceBrush}"
+                                    BorderBrush="{ThemeResource AegisBorderBrush}"
+                                    BorderThickness="1"
+                                    Padding="16,12">
+                                <Grid>
+                                    <StackPanel Spacing="4">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Ellipse Width="8" Height="8" Fill="{ThemeResource AllowedBrush}" />
+                                            <TextBlock Text="{x:Bind AgentName}" Style="{StaticResource TitleSmStyle}" />
+                                            <TextBlock Text="•" Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+                                            <TextBlock Text="{x:Bind ProjectSummary}" Style="{StaticResource BodySmStyle}" />
+                                        </StackPanel>
+                                        <TextBlock Text="{x:Bind PidAndUptimeText, Mode=OneWay}" Style="{StaticResource MonoSmStyle}" />
+                                    </StackPanel>
+
+                                    <Button Content="Kill Agent"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource AegisDestructiveButtonStyle}"
+                                            Tag="{x:Bind}"
+                                            Click="OnKillAgentClick" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </StackPanel>
+
+        <!-- Segmented Decision Filter & Search -->
+        <Grid Grid.Row="3">
+            <Border Padding="4"
+                    HorizontalAlignment="Left"
+                    Background="{ThemeResource SurfaceContainerLowBrush}"
+                    BorderBrush="{ThemeResource AegisBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                    <Button x:Name="FilterAllBtn" Content="All" Padding="12,4" CornerRadius="4" Tag="All" Click="OnFilterClick" />
+                    <Button x:Name="FilterAllowedBtn" Content="Allowed" Padding="12,4" CornerRadius="4" Tag="Allowed" Click="OnFilterClick" />
+                    <Button x:Name="FilterApprovedBtn" Content="Approved" Padding="12,4" CornerRadius="4" Tag="Approved" Click="OnFilterClick" />
+                    <Button x:Name="FilterBlockedBtn" Content="Blocked" Padding="12,4" CornerRadius="4" Tag="Blocked" Click="OnFilterClick" />
+                </StackPanel>
+            </Border>
+
+            <TextBox x:Name="SearchBox"
+                     Width="320"
+                     HorizontalAlignment="Right"
+                     PlaceholderText="Search tool or arguments..."
+                     Style="{StaticResource AegisInputTextBoxStyle}"
+                     TextChanged="OnSearchTextChanged" />
+        </Grid>
+
+        <!-- Real-Time Telemetry ListView -->
+        <Border Grid.Row="4"
+                CornerRadius="8"
+                Background="{ThemeResource AegisSurfaceBrush}"
+                BorderBrush="{ThemeResource AegisBorderBrush}"
+                BorderThickness="1">
+            <ListView x:Name="TelemetryListView"
+                      ItemsSource="{x:Bind ViewModel.FilteredTelemetryCalls}"
+                      SelectedItem="{x:Bind ViewModel.SelectedCall, Mode=TwoWay}"
+                      SelectionMode="Single">
+                <ListView.Header>
+                    <Grid Padding="16,10"
+                          Background="{ThemeResource SurfaceContainerLowBrush}"
+                          BorderBrush="{ThemeResource AegisBorderBrush}"
+                          BorderThickness="0,0,0,1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="125" />
+                            <ColumnDefinition Width="135" />
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="150" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="TIMESTAMP" Style="{StaticResource LabelSmStyle}" />
+                        <TextBlock Grid.Column="1" Text="DECISION" Style="{StaticResource LabelSmStyle}" />
+                        <TextBlock Grid.Column="2" Text="AGENT" Style="{StaticResource LabelSmStyle}" />
+                        <TextBlock Grid.Column="3" Text="TOOL" Style="{StaticResource LabelSmStyle}" />
+                        <TextBlock Grid.Column="4" Text="ARGUMENTS" Style="{StaticResource LabelSmStyle}" />
+                    </Grid>
+                </ListView.Header>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="models:TelemetryCall">
+                        <Grid Padding="16,12" BorderBrush="{ThemeResource AegisBorderBrush}" BorderThickness="0,0,0,1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="125" />
+                                <ColumnDefinition Width="135" />
+                                <ColumnDefinition Width="140" />
+                                <ColumnDefinition Width="150" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock Grid.Column="0" Text="{x:Bind Timestamp}" Style="{StaticResource MonoSmStyle}" VerticalAlignment="Center" />
+
+                            <Border Grid.Column="1"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Padding="8,2"
+                                    CornerRadius="4"
+                                    BorderThickness="1"
+                                    Background="{x:Bind BadgeKey, Converter={StaticResource BadgeKeyToBackgroundBrushConverter}}"
+                                    BorderBrush="{x:Bind BadgeKey, Converter={StaticResource BadgeKeyToBorderBrushConverter}}">
+                                <TextBlock Text="{x:Bind BadgeKey, Converter={StaticResource BadgeKeyToTextConverter}}"
+                                           FontFamily="{StaticResource AegisSansFont}"
+                                           FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="{x:Bind BadgeKey, Converter={StaticResource BadgeKeyToForegroundBrushConverter}}" />
+                            </Border>
+
+                            <TextBlock Grid.Column="2" Text="{x:Bind AgentName}" Style="{StaticResource BodyMdStyle}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="3" Text="{x:Bind Tool}" Style="{StaticResource MonoSmStyle}" Foreground="{ThemeResource AegisTextBrush}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="4"
+                                       Text="{x:Bind Arguments}"
+                                       Style="{StaticResource MonoSmStyle}"
+                                       Foreground="{x:Bind Decision, Converter={StaticResource DecisionToArgumentBrushConverter}}"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Border>
+
+        <!-- Selected Call Inspector -->
+        <StackPanel Grid.Row="5"
+                    Spacing="8"
+                    Visibility="{x:Bind ViewModel.HasSelectedCall, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+            <TextBlock Text="SELECTED CALL INSPECTOR" Style="{StaticResource LabelSmStyle}" />
+            <Border CornerRadius="8"
+                    Background="{ThemeResource AegisSurfaceBrush}"
+                    BorderBrush="{ThemeResource AegisBorderBrush}"
+                    BorderThickness="1"
+                    Padding="16">
+                <StackPanel Spacing="12">
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBlock Text="Triggered Rule:" Style="{StaticResource LabelMdStyle}" Foreground="{ThemeResource OnSurfaceVariantBrush}" />
+                            <TextBlock Text="{x:Bind ViewModel.SelectedCall.TriggeredRule, Mode=OneWay}" Style="{StaticResource TitleSmStyle}" />
+                        </StackPanel>
+
+                        <Border HorizontalAlignment="Right"
+                                Padding="8,2"
+                                CornerRadius="4"
+                                BorderThickness="1"
+                                Background="{x:Bind ViewModel.SelectedCall.BadgeKey, Mode=OneWay, Converter={StaticResource BadgeKeyToBackgroundBrushConverter}}"
+                                BorderBrush="{x:Bind ViewModel.SelectedCall.BadgeKey, Mode=OneWay, Converter={StaticResource BadgeKeyToBorderBrushConverter}}">
+                            <TextBlock Text="{x:Bind ViewModel.SelectedCall.BadgeKey, Mode=OneWay, Converter={StaticResource BadgeKeyToTextConverter}}"
+                                       FontFamily="{StaticResource AegisSansFont}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{x:Bind ViewModel.SelectedCall.BadgeKey, Mode=OneWay, Converter={StaticResource BadgeKeyToForegroundBrushConverter}}" />
+                        </Border>
+                    </Grid>
+
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{x:Bind ViewModel.SelectedCall.ArgumentLabel, Mode=OneWay}" Style="{StaticResource LabelSmStyle}" />
+                        <Border CornerRadius="6"
+                                Background="{ThemeResource SurfaceContainerLowBrush}"
+                                BorderBrush="{ThemeResource AegisBorderBrush}"
+                                BorderThickness="1"
+                                Padding="12">
+                            <TextBlock Text="{x:Bind ViewModel.SelectedCall.Arguments, Mode=OneWay}"
+                                       Style="{StaticResource MonoMdStyle}"
+                                       Foreground="{ThemeResource OnSurfaceContainerLowBrush}"
+                                       IsTextSelectionEnabled="True"
+                                       TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Grid>
+</Page>
