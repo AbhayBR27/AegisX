@@ -200,3 +200,22 @@ public interface IProjectFolderGuardWatcher
 {
     Task SyncWatchersAsync(CancellationToken ct = default);
 }
+
+public interface IWorkspaceOsGuard
+{
+    Task SyncWorkspaceAsync(ProjectWorkspace workspace, CancellationToken ct = default);
+
+    Task ClearWorkspaceAsync(string canonicalPath, CancellationToken ct = default);
+
+    Task SyncAllWorkspacesAsync(IReadOnlyCollection<ProjectWorkspace> workspaces, CancellationToken ct = default);
+}
+
+public interface IAgentShimService
+{
+    Task EnsureShimsSynchronizedAsync(CancellationToken ct = default);
+}
+
+public interface IProcessTokenInspector
+{
+    bool IsProcessTokenRestricted(int pid);
+}
