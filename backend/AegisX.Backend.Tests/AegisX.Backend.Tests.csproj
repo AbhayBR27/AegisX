@@ -13,6 +13,7 @@
     <ProjectReference Include="..\AegisX.Daemon\AegisX.Daemon.csproj" />
     <ProjectReference Include="..\AegisX.McpProxy\AegisX.McpProxy.csproj" Aliases="McpProxy" />
     <ProjectReference Include="..\AegisX.HookBridge\AegisX.HookBridge.csproj" Aliases="HookBridge" />
+    <ProjectReference Include="..\AegisX.LaunchShim\AegisX.LaunchShim.csproj" Aliases="LaunchShim" />
   </ItemGroup>
 
   <ItemGroup>
