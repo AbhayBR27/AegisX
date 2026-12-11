@@ -2757,6 +2757,13 @@ public sealed class AgentDiscoveryService : IAgentDiscoveryService, IDisposable
                     if (processByPid.TryGetValue(ancPid, out var rawAnc))
                     {
                         var rawAncName = KernelProcessGraphService.NormalizeProcessName(rawAnc.ProcessName);
+                        if (KernelProcessGraphService.IsAegisShimExecutablePath(rawAnc.MainModulePath))
+                        {
+                            absorbedPids.Add(ancPid);
+                            cursorPid = ancPid;
+                            continue;
+                        }
+
                         if (ShellWrapperExecutables.Contains(rawAncName) ||
                             KernelProcessGraphService.WrapperAndShimProcesses.Contains(rawAncName))
                         {
@@ -2773,6 +2780,7 @@ public sealed class AgentDiscoveryService : IAgentDiscoveryService, IDisposable
                     break;
                 }
 
+                bool ancIsAegisShim = KernelProcessGraphService.IsAegisShimExecutablePath(ancItem.Process.MainModulePath);
                 bool ancIsShellShim = ShellWrapperExecutables.Contains(ancItem.CleanName);
                 bool ancIsGenericWrapper =
                     KernelProcessGraphService.WrapperAndShimProcesses.Contains(ancItem.CleanName) &&
@@ -2791,7 +2799,7 @@ public sealed class AgentDiscoveryService : IAgentDiscoveryService, IDisposable
                     AreCompatibleVendors(ancItem.VendorEcosystem, childItem.VendorEcosystem, childItem) ||
                     string.Equals(ancItem.DisplayName, childItem.DisplayName, StringComparison.OrdinalIgnoreCase);
 
-                if (ancIsShellShim || (ancIsGenericWrapper && childOwnsPreferredIdentity && compatibleFamily))
+                if (ancIsShellShim || ancIsAegisShim || (ancIsGenericWrapper && childOwnsPreferredIdentity && compatibleFamily))
                 {
                     redundantParents.Add(ancPid);
                     survivorByRemovedWrapperPid[ancPid] = childPid;
