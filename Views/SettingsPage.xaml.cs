@@ -1,8 +1,8 @@
 using System;
 using System.ComponentModel;
+using AegisX.Controls;
 using AegisX.Daemon.Contracts;
 using AegisX.ViewModels;
-using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -15,7 +15,6 @@ public sealed partial class SettingsPage : Page
 {
     private bool _subscribedToViewModel;
     private bool _isSyncingStartupToggle;
-    private bool _isSyncingTransparencyToggle;
     private bool _isSyncingCliMode;
 
     public MainViewModel ViewModel => App.ViewModel;
@@ -48,7 +47,6 @@ public sealed partial class SettingsPage : Page
 
         var alignment = isNarrow ? ContentAlignment.Vertical : ContentAlignment.Right;
         ThemeCard.ContentAlignment = alignment;
-        TransparencyCard.ContentAlignment = alignment;
         StartupCard.ContentAlignment = alignment;
         CliGuardCard.ContentAlignment = alignment;
         DaemonServiceCard.ContentAlignment = alignment;
@@ -96,10 +94,6 @@ public sealed partial class SettingsPage : Page
         {
             DispatcherQueue?.TryEnqueue(UpdateAllVisuals);
         }
-        else if (e.PropertyName is nameof(MainViewModel.IsTransparencyEnabled))
-        {
-            DispatcherQueue?.TryEnqueue(UpdateTransparencyVisuals);
-        }
         else if (e.PropertyName is nameof(MainViewModel.RunOnWindowsStartup))
         {
             DispatcherQueue?.TryEnqueue(UpdateStartupVisuals);
@@ -120,7 +114,6 @@ public sealed partial class SettingsPage : Page
     private void UpdateAllVisuals()
     {
         UpdateThemeVisuals();
-        UpdateTransparencyVisuals();
         UpdateStartupVisuals();
         UpdateCliGuardVisuals();
         UpdatePipeVisuals();
@@ -177,23 +170,6 @@ public sealed partial class SettingsPage : Page
 
         // ActualTheme settles asynchronously when switching to ElementTheme.Default.
         DispatcherQueue?.TryEnqueue(UpdateAllVisuals);
-    }
-
-    private void OnTransparencyToggled(object sender, RoutedEventArgs e)
-    {
-        if (_isSyncingTransparencyToggle)
-        {
-            return;
-        }
-
-        bool enabled = TransparencyToggle.IsOn;
-        if (enabled == ViewModel.IsTransparencyEnabled)
-        {
-            return;
-        }
-
-        ViewModel.SetTransparencyEnabled(enabled);
-        UpdateTransparencyVisuals();
     }
 
     private void OnWindowsStartupToggled(object sender, RoutedEventArgs e)
@@ -261,23 +237,6 @@ public sealed partial class SettingsPage : Page
         ActiveThemeSummaryText.Text = ViewModel.AppTheme == ElementTheme.Default
             ? $"System ({resolved})"
             : resolved;
-    }
-
-    private void UpdateTransparencyVisuals()
-    {
-        bool enabled = ViewModel.IsTransparencyEnabled;
-        _isSyncingTransparencyToggle = true;
-        try
-        {
-            if (TransparencyToggle.IsOn != enabled)
-            {
-                TransparencyToggle.IsOn = enabled;
-            }
-        }
-        finally
-        {
-            _isSyncingTransparencyToggle = false;
-        }
     }
 
     private void UpdateStartupVisuals()

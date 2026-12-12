@@ -6,6 +6,7 @@
 
     <Grid
         x:Name="RootContainer"
+        Margin="0"
         Background="Transparent"
         PreviewKeyDown="OnRootPreviewKeyDown">
         <Grid.Resources>
@@ -112,12 +113,16 @@
 
         <Border
             x:Name="MenuCardBorder"
-            Width="268"
+            MinWidth="288"
+            Width="288"
+            Margin="0"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Top"
             Padding="6"
             Background="{ThemeResource SurfaceContainerBrush}"
             BorderBrush="{ThemeResource OutlineBrush}"
-            BorderThickness="1"
-            CornerRadius="10">
+            BorderThickness="0"
+            CornerRadius="0">
             <StackPanel Spacing="2">
                 <!--  Live Status Header  -->
                 <Grid Padding="10,8,10,7" ColumnSpacing="8">
@@ -195,15 +200,16 @@
                     </Grid>
                 </Button>
 
-                <!--  CLI Guard Quick Mode Switch  -->
+                <!--  CLI Guard Dropdown Policy Selector  -->
                 <Button
-                    x:Name="CliGuardQuickButton"
-                    Click="OnCycleCliGuardClick"
+                    x:Name="CliGuardDropdownButton"
+                    Click="OnToggleCliGuardDropdownClick"
                     Style="{StaticResource TrayMenuItemButtonStyle}">
                     <Grid ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="16" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <FontIcon
@@ -232,8 +238,129 @@
                                 Foreground="{ThemeResource OnSurfaceVariantBrush}"
                                 Text="Allow" />
                         </Border>
+                        <FontIcon
+                            x:Name="CliModeChevron"
+                            Grid.Column="3"
+                            VerticalAlignment="Center"
+                            FontSize="10"
+                            Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                            Glyph="&#xE70D;" />
                     </Grid>
                 </Button>
+
+                <Border
+                    x:Name="CliModeOptionsPanel"
+                    Margin="14,2,2,4"
+                    Padding="8,2,0,2"
+                    BorderBrush="{ThemeResource OutlineBrush}"
+                    BorderThickness="2,0,0,0"
+                    Visibility="Collapsed">
+                    <StackPanel Spacing="2">
+                        <Button
+                            x:Name="PolicyAllowButton"
+                            Padding="8,6"
+                            Click="OnSelectCliModeClick"
+                            Style="{StaticResource TrayMenuItemButtonStyle}"
+                            Tag="Allow">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Ellipse
+                                    Grid.Column="0"
+                                    Width="7"
+                                    Height="7"
+                                    VerticalAlignment="Center"
+                                    Fill="{ThemeResource AllowedBrush}" />
+                                <TextBlock
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource OnSurfaceBrush}"
+                                    Text="Allow" />
+                                <FontIcon
+                                    x:Name="PolicyAllowCheck"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource PrimaryBrush}"
+                                    Glyph="&#xE73E;" />
+                            </Grid>
+                        </Button>
+
+                        <Button
+                            x:Name="PolicyAskUserButton"
+                            Padding="8,6"
+                            Click="OnSelectCliModeClick"
+                            Style="{StaticResource TrayMenuItemButtonStyle}"
+                            Tag="AskUser">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Ellipse
+                                    Grid.Column="0"
+                                    Width="7"
+                                    Height="7"
+                                    VerticalAlignment="Center"
+                                    Fill="{ThemeResource AskBrush}" />
+                                <TextBlock
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource OnSurfaceBrush}"
+                                    Text="Ask User" />
+                                <FontIcon
+                                    x:Name="PolicyAskUserCheck"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource PrimaryBrush}"
+                                    Glyph="&#xE73E;"
+                                    Visibility="Collapsed" />
+                            </Grid>
+                        </Button>
+
+                        <Button
+                            x:Name="PolicyBlockButton"
+                            Padding="8,6"
+                            Click="OnSelectCliModeClick"
+                            Style="{StaticResource TrayMenuItemButtonStyle}"
+                            Tag="Block">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Ellipse
+                                    Grid.Column="0"
+                                    Width="7"
+                                    Height="7"
+                                    VerticalAlignment="Center"
+                                    Fill="{ThemeResource BlockedBrush}" />
+                                <TextBlock
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource OnSurfaceBrush}"
+                                    Text="Block" />
+                                <FontIcon
+                                    x:Name="PolicyBlockCheck"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource PrimaryBrush}"
+                                    Glyph="&#xE73E;"
+                                    Visibility="Collapsed" />
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+                </Border>
 
                 <!--  Settings  -->
                 <Button

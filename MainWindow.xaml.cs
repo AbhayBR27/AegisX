@@ -94,12 +94,6 @@ public sealed partial class MainWindow : Window
         UpdateNavHighlight(ViewModel.ActiveSection);
     }
 
-    public void RefreshTransparencyVisuals()
-    {
-        ConfigureCustomTitleBar();
-        UpdateNavHighlight(ViewModel.ActiveSection);
-    }
-
     public void BringToForeground()
     {
         try
@@ -309,8 +303,8 @@ public sealed partial class MainWindow : Window
                 isDark ? Color.FromArgb(255, 45, 54, 47) : Color.FromArgb(255, 228, 234, 224));
 
             var titleBar = AppWindow.TitleBar;
-            titleBar.BackgroundColor = App.IsTransparencyEnabled ? Colors.Transparent : surfaceColor;
-            titleBar.InactiveBackgroundColor = App.IsTransparencyEnabled ? Colors.Transparent : surfaceColor;
+            titleBar.BackgroundColor = surfaceColor;
+            titleBar.InactiveBackgroundColor = surfaceColor;
             titleBar.ButtonBackgroundColor = Colors.Transparent;
             titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
             titleBar.ButtonForegroundColor = textColor;

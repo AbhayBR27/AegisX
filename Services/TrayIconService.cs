@@ -175,7 +175,15 @@ public sealed class TrayIconService : IDisposable
             uint mouseMsg = unchecked((uint)(lParam.ToInt64() & 0xFFFF));
             if (mouseMsg == WmLButtonDblClk)
             {
-                _onDoubleClick();
+                try
+                {
+                    _onDoubleClick();
+                }
+                catch (Exception ex)
+                {
+                    AegisClientLogger.Warn("TrayIcon", "Tray double-click callback failed.", ex);
+                }
+
                 return nint.Zero;
             }
 
@@ -185,7 +193,15 @@ public sealed class TrayIconService : IDisposable
                 if (now - _lastRightClickTick > 80)
                 {
                     _lastRightClickTick = now;
-                    _onContextMenuRequested();
+                    try
+                    {
+                        // Do not call SetForegroundWindow here so Windows keeps the system tray / overflow flyout open.
+                        _onContextMenuRequested();
+                    }
+                    catch (Exception ex)
+                    {
+                        AegisClientLogger.Warn("TrayIcon", "Tray context menu callback failed.", ex);
+                    }
                 }
 
                 return nint.Zero;

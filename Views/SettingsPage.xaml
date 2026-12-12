@@ -2,19 +2,10 @@
     x:Class="AegisX.Views.SettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:controls="using:AegisX.Controls"
     Background="{ThemeResource AegisBackgroundBrush}">
 
     <Page.Resources>
-        <Style x:Key="AegisSettingsCardStyle" TargetType="controls:SettingsCard">
-            <Setter Property="Background" Value="{ThemeResource AegisSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{ThemeResource OutlineBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="{StaticResource CardRadius}" />
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="ContentAlignment" Value="Right" />
-        </Style>
 
         <Style x:Key="SegmentedThemeInactiveStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent" />
@@ -130,12 +121,11 @@
             <VisualStateGroup x:Name="ResponsiveStates">
                 <VisualState x:Name="WideState">
                     <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="860" />
+                        <AdaptiveTrigger MinWindowWidth="680" />
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
                         <Setter Target="SettingsContentPanel.Padding" Value="32,24,32,32" />
                         <Setter Target="ThemeCard.ContentAlignment" Value="Right" />
-                        <Setter Target="TransparencyCard.ContentAlignment" Value="Right" />
                         <Setter Target="StartupCard.ContentAlignment" Value="Right" />
                         <Setter Target="CliGuardCard.ContentAlignment" Value="Right" />
                         <Setter Target="DaemonServiceCard.ContentAlignment" Value="Right" />
@@ -149,7 +139,6 @@
                     <VisualState.Setters>
                         <Setter Target="SettingsContentPanel.Padding" Value="16,20,16,24" />
                         <Setter Target="ThemeCard.ContentAlignment" Value="Vertical" />
-                        <Setter Target="TransparencyCard.ContentAlignment" Value="Vertical" />
                         <Setter Target="StartupCard.ContentAlignment" Value="Vertical" />
                         <Setter Target="CliGuardCard.ContentAlignment" Value="Vertical" />
                         <Setter Target="DaemonServiceCard.ContentAlignment" Value="Vertical" />
@@ -240,23 +229,6 @@
                                     Tag="Default" />
                             </StackPanel>
                         </Border>
-                    </controls:SettingsCard>
-
-                    <controls:SettingsCard
-                        x:Name="TransparencyCard"
-                        Description="Frosted acrylic backdrops and surfaces"
-                        Header="Transparency effects"
-                        Style="{StaticResource AegisSettingsCardStyle}">
-                        <controls:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xEF1F;" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <ToggleSwitch
-                            x:Name="TransparencyToggle"
-                            MinWidth="0"
-                            OffContent=""
-                            OnContent=""
-                            Style="{StaticResource AegisToggleSwitchStyle}"
-                            Toggled="OnTransparencyToggled" />
                     </controls:SettingsCard>
                 </StackPanel>
 

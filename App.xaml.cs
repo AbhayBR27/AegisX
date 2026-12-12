@@ -10,7 +10,6 @@ using AegisX.Services;
 using AegisX.ViewModels;
 using AegisX.Views;
 using Microsoft.UI;
-using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
@@ -27,7 +26,6 @@ public partial class App : Application
     private static int _exceptionHandlersRegistered;
     private static int _shutdownInitiated;
     private static volatile bool _isShuttingDown;
-    private static volatile bool _isTransparencyEnabled = LoadTransparencyPreference();
 
     private static DispatcherQueue? _uiDispatcher;
     private static UISettings? _uiSettings;
@@ -35,7 +33,6 @@ public partial class App : Application
     private static TrayMenuWindow? _trayMenuWindow;
 
     public static bool IsShuttingDown => _isShuttingDown;
-    public static bool IsTransparencyEnabled => _isTransparencyEnabled;
 
     public static DaemonLifecycleService DaemonLifecycle { get; private set; } = null!;
     public static AegisPipeClient PipeClient { get; private set; } = null!;
@@ -91,7 +88,6 @@ public partial class App : Application
             };
 
             InitializeSystemThemeListener();
-            ApplyTransparencyVisuals(_isTransparencyEnabled);
             InitializeSystemTray();
 
             bool isStartupLaunch = IsHeadlessStartupLaunch();
@@ -156,37 +152,79 @@ public partial class App : Application
 
     private static void InitializeSystemTray()
     {
-        _trayMenuWindow = new TrayMenuWindow(
-            onOpenApp: () => ShowOrRestoreMainWindow(),
-            onOpenSettings: () => ShowOrRestoreMainWindow(NavSection.Settings),
-            onCycleCliMode: async () =>
-            {
-                var nextMode = ViewModel.CliExecutionMode switch
-                {
-                    CliExecutionMode.Allow => CliExecutionMode.AskUser,
-                    CliExecutionMode.AskUser => CliExecutionMode.Block,
-                    _ => CliExecutionMode.Allow
-                };
-                _ = await ViewModel.SetCliExecutionModeAsync(nextMode).ConfigureAwait(true);
-            },
-            onExitApp: ShutdownApplicationAsync);
-
-        _trayMenuWindow.Prewarm(ViewModel.AppTheme, ViewModel.PipeConnected, ViewModel.CliExecutionMode);
+        CreateAndPrewarmTrayMenuWindow();
 
         _trayIconService = new TrayIconService(
             onDoubleClick: () => _uiDispatcher?.TryEnqueue(() => ShowOrRestoreMainWindow()),
-            onContextMenuRequested: () => _uiDispatcher?.TryEnqueue(ShowTrayContextMenu));
+            onContextMenuRequested: () =>
+            {
+                if (_uiDispatcher is not null)
+                {
+                    _uiDispatcher.TryEnqueue(ShowTrayContextMenu);
+                }
+                else
+                {
+                    ShowTrayContextMenu();
+                }
+            });
         _trayIconService.Initialize("AegisX — Developer Security Console");
+    }
+
+    private static TrayMenuWindow CreateAndPrewarmTrayMenuWindow()
+    {
+        var window = new TrayMenuWindow(
+            onOpenApp: () => ShowOrRestoreMainWindow(),
+            onOpenSettings: () => ShowOrRestoreMainWindow(NavSection.Settings),
+            onSetCliMode: async mode =>
+            {
+                var (ok, err) = await ViewModel.SetCliExecutionModeAsync(mode).ConfigureAwait(true);
+                if (!ok && !string.IsNullOrWhiteSpace(err))
+                {
+                    ViewModel.ReportNonFatalError(err);
+                }
+            },
+            onExitApp: ShutdownApplicationAsync);
+
+        window.Prewarm(ViewModel.AppTheme, ViewModel.PipeConnected, ViewModel.CliExecutionMode);
+        _trayMenuWindow = window;
+        return window;
     }
 
     private static void ShowTrayContextMenu()
     {
-        if (_isShuttingDown || _trayMenuWindow is null)
+        if (_isShuttingDown || ViewModel is null)
         {
             return;
         }
 
-        _trayMenuWindow.ShowAtCursor(ViewModel.AppTheme, ViewModel.PipeConnected, ViewModel.CliExecutionMode);
+        if (_uiDispatcher is not null && !_uiDispatcher.HasThreadAccess)
+        {
+            _uiDispatcher.TryEnqueue(ShowTrayContextMenu);
+            return;
+        }
+
+        try
+        {
+            if (_trayMenuWindow is null || _trayMenuWindow.IsDisposed)
+            {
+                CreateAndPrewarmTrayMenuWindow();
+            }
+
+            _trayMenuWindow!.ShowAtCursor(ViewModel.AppTheme, ViewModel.PipeConnected, ViewModel.CliExecutionMode);
+        }
+        catch (Exception ex)
+        {
+            AegisClientLogger.Warn("TrayMenu", "ShowTrayContextMenu failed; attempting lazy rebuild.", ex);
+            try
+            {
+                var rebuilt = CreateAndPrewarmTrayMenuWindow();
+                rebuilt.ShowAtCursor(ViewModel.AppTheme, ViewModel.PipeConnected, ViewModel.CliExecutionMode);
+            }
+            catch (Exception retryEx)
+            {
+                AegisClientLogger.Error("TrayMenu", "Retry showing WinUI 3 tray menu failed.", retryEx);
+            }
+        }
     }
 
     public static void ShowOrRestoreMainWindow(NavSection? navigateTo = null)
@@ -201,11 +239,7 @@ public partial class App : Application
             MainWindowInstance = new MainWindow(ViewModel);
         }
 
-        if (_isTransparencyEnabled)
-        {
-            MainWindowInstance.SystemBackdrop ??= CreateStandardAcrylicBackdrop();
-        }
-        else if (MainWindowInstance.SystemBackdrop is not null)
+        if (MainWindowInstance.SystemBackdrop is not null)
         {
             MainWindowInstance.SystemBackdrop = null;
         }
@@ -217,95 +251,6 @@ public partial class App : Application
         }
 
         MainWindowInstance.BringToForeground();
-    }
-
-    public static SystemBackdrop? CreateStandardAcrylicBackdrop() =>
-        DesktopAcrylicController.IsSupported() ? new DesktopAcrylicBackdrop() : null;
-
-    public static void ApplyTransparency(bool enabled)
-    {
-        _isTransparencyEnabled = enabled;
-        ApplyTransparencyVisuals(enabled);
-        SaveTransparencyPreferenceAsync(enabled);
-    }
-
-    private static void ApplyTransparencyVisuals(bool enabled)
-    {
-        UpdateThemeDictionariesForTransparency(enabled);
-
-        if (MainWindowInstance is not null)
-        {
-            if (enabled)
-            {
-                MainWindowInstance.SystemBackdrop ??= CreateStandardAcrylicBackdrop();
-            }
-            else if (MainWindowInstance.SystemBackdrop is not null)
-            {
-                MainWindowInstance.SystemBackdrop = null;
-            }
-
-            MainWindowInstance.RefreshTransparencyVisuals();
-        }
-
-        _trayMenuWindow?.ApplyTheme(ViewModel?.AppTheme ?? EffectiveTheme);
-    }
-
-    private static void UpdateThemeDictionariesForTransparency(bool enabled)
-    {
-        var lightMap = new Dictionary<string, Color>(StringComparer.Ordinal)
-        {
-            ["AegisBackgroundBrush"] = enabled ? Colors.Transparent : Color.FromArgb(255, 245, 247, 243),
-            ["AegisSurfaceBrush"] = enabled ? Color.FromArgb(0xCC, 255, 255, 255) : Color.FromArgb(255, 255, 255, 255),
-            ["SurfaceContainerBrush"] = enabled ? Color.FromArgb(0xCC, 255, 255, 255) : Color.FromArgb(255, 255, 255, 255),
-            ["SurfaceBrush"] = enabled ? Color.FromArgb(0xC4, 245, 247, 243) : Color.FromArgb(255, 245, 247, 243),
-            ["SurfaceContainerLowBrush"] = enabled ? Color.FromArgb(0xB8, 236, 240, 233) : Color.FromArgb(255, 236, 240, 233),
-            ["SurfaceContainerHighBrush"] = enabled ? Color.FromArgb(0xD1, 228, 234, 224) : Color.FromArgb(255, 228, 234, 224)
-        };
-
-        var darkMap = new Dictionary<string, Color>(StringComparer.Ordinal)
-        {
-            ["AegisBackgroundBrush"] = enabled ? Colors.Transparent : Color.FromArgb(255, 25, 30, 26),
-            ["AegisSurfaceBrush"] = enabled ? Color.FromArgb(0xC2, 36, 43, 37) : Color.FromArgb(255, 36, 43, 37),
-            ["SurfaceContainerBrush"] = enabled ? Color.FromArgb(0xC2, 36, 43, 37) : Color.FromArgb(255, 36, 43, 37),
-            ["SurfaceBrush"] = enabled ? Color.FromArgb(0xBD, 25, 30, 26) : Color.FromArgb(255, 25, 30, 26),
-            ["SurfaceContainerLowBrush"] = enabled ? Color.FromArgb(0xB3, 30, 36, 31) : Color.FromArgb(255, 30, 36, 31),
-            ["SurfaceContainerHighBrush"] = enabled ? Color.FromArgb(0xCC, 45, 54, 47) : Color.FromArgb(255, 45, 54, 47)
-        };
-
-        if (Current?.Resources is not null)
-        {
-            ApplyBrushColorsInDictionaryTree(Current.Resources, lightMap, darkMap);
-        }
-    }
-
-    private static void ApplyBrushColorsInDictionaryTree(
-        ResourceDictionary dict,
-        IReadOnlyDictionary<string, Color> lightMap,
-        IReadOnlyDictionary<string, Color> darkMap)
-    {
-        void PatchDict(object themeKeyObj, IReadOnlyDictionary<string, Color> map)
-        {
-            if (dict.ThemeDictionaries.TryGetValue(themeKeyObj, out object? themeDictObj) &&
-                themeDictObj is ResourceDictionary themeDict)
-            {
-                foreach (var (key, color) in map)
-                {
-                    if (themeDict.TryGetValue(key, out object? val) && val is SolidColorBrush brush)
-                    {
-                        brush.Color = color;
-                    }
-                }
-            }
-        }
-
-        PatchDict("Light", lightMap);
-        PatchDict("Default", lightMap);
-        PatchDict("Dark", darkMap);
-
-        foreach (var merged in dict.MergedDictionaries)
-        {
-            ApplyBrushColorsInDictionaryTree(merged, lightMap, darkMap);
-        }
     }
 
     public static void RefreshTrayMenuTheme()
@@ -575,42 +520,6 @@ public partial class App : Application
         }
 
         return ElementTheme.Light;
-    }
-
-    public static bool LoadTransparencyPreference()
-    {
-        try
-        {
-            var path = Path.Combine(StateDirectory, "ui-transparency.txt");
-            if (File.Exists(path))
-            {
-                var raw = File.ReadAllText(path).Trim();
-                if (bool.TryParse(raw, out bool parsed))
-                {
-                    return parsed;
-                }
-            }
-        }
-        catch
-        {
-        }
-
-        return false;
-    }
-
-    private static void SaveTransparencyPreferenceAsync(bool enabled)
-    {
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                Directory.CreateDirectory(StateDirectory);
-                File.WriteAllText(Path.Combine(StateDirectory, "ui-transparency.txt"), enabled ? "true" : "false");
-            }
-            catch
-            {
-            }
-        });
     }
 
     public static bool IsEffectivelyDark(ElementTheme theme)

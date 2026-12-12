@@ -121,7 +121,6 @@ public sealed class MainViewModel : ObservableObject
     private int _dpiScalePercent = 100;
     private double _currentRasterizationScale = 1.0;
     private ElementTheme _appTheme = App.LoadThemePreference();
-    private bool _isTransparencyEnabled = App.LoadTransparencyPreference();
 
     public MainViewModel() : this(null, null, null, null)
     {
@@ -566,18 +565,6 @@ public sealed class MainViewModel : ObservableObject
     {
         get => _appTheme;
         set => SetProperty(ref _appTheme, value);
-    }
-
-    public bool IsTransparencyEnabled
-    {
-        get => _isTransparencyEnabled;
-        private set => SetProperty(ref _isTransparencyEnabled, value);
-    }
-
-    public void SetTransparencyEnabled(bool enabled)
-    {
-        IsTransparencyEnabled = enabled;
-        App.ApplyTransparency(enabled);
     }
 
     public bool RunOnWindowsStartup
