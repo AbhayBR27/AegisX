@@ -21,6 +21,8 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
     public MainViewModel ViewModel => App.ViewModel;
     private RuleTab _activeTab = RuleTab.ToolPermissions;
     private bool _isSyncingAgentUi;
+    private bool _isUpdatingWorkspaceGuard;
+    private bool _isUpdatingAgentGuard;
     private bool _isRegisterDialogOpen;
     private bool _areVmHandlersAttached;
     private string? _lastSubPageAnimationKey;
@@ -51,6 +53,7 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
         Loaded += (_, _) =>
         {
             AttachHandlers();
+            SyncGuardTogglesUi();
             UpdateTabVisuals();
             EvaluatePathTest();
             EvaluateRegexTest();
@@ -68,6 +71,7 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
     {
         base.OnNavigatedTo(e);
         AttachHandlers();
+        SyncGuardTogglesUi();
         UpdateTabVisuals();
         EvaluatePathTest();
         EvaluateRegexTest();
@@ -162,10 +166,46 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
         }
     }
 
+    private void SyncGuardTogglesUi()
+    {
+        _isSyncingAgentUi = true;
+        try
+        {
+            if (!_isUpdatingWorkspaceGuard && WorkspaceAttachGuardToggle is not null)
+            {
+                bool desired = ViewModel.SelectedWorkspaceGuardAttached;
+                if (WorkspaceAttachGuardToggle.IsOn != desired)
+                {
+                    WorkspaceAttachGuardToggle.IsOn = desired;
+                }
+            }
+
+            if (!_isUpdatingAgentGuard && AttachGuardToggle is not null)
+            {
+                bool desiredAgent = ViewModel.SelectedAgent?.GuardAttached ?? false;
+                if (AttachGuardToggle.IsOn != desiredAgent)
+                {
+                    AttachGuardToggle.IsOn = desiredAgent;
+                }
+            }
+        }
+        finally
+        {
+            _isSyncingAgentUi = false;
+        }
+    }
+
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MainViewModel.SelectedWorkspaceGuardAttached))
+        {
+            SyncGuardTogglesUi();
+            return;
+        }
+
         if (e.PropertyName is nameof(MainViewModel.SelectedAgent) or nameof(MainViewModel.SelectedWorkspace) or nameof(MainViewModel.IsProjectsOverview) or nameof(MainViewModel.IsProjectDetail) or nameof(MainViewModel.IsAgentRulesDetail))
         {
+            SyncGuardTogglesUi();
             _isSyncingAgentUi = true;
             try
             {
@@ -307,7 +347,7 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
 
     private async void OnWorkspaceAttachGuardToggled(object sender, RoutedEventArgs e)
     {
-        if (_isSyncingAgentUi || ViewModel.SelectedWorkspace is null) return;
+        if (_isSyncingAgentUi || _isUpdatingWorkspaceGuard || ViewModel.SelectedWorkspace is null) return;
         if (sender is not ToggleSwitch toggle || ViewModel.SelectedWorkspace.IsGuardAttached == toggle.IsOn)
         {
             return;
@@ -315,6 +355,7 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
 
         bool previousState = ViewModel.SelectedWorkspace.IsGuardAttached;
         bool nextState = toggle.IsOn;
+        _isUpdatingWorkspaceGuard = true;
         toggle.IsEnabled = false;
         try
         {
@@ -348,7 +389,9 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
         }
         finally
         {
+            _isUpdatingWorkspaceGuard = false;
             toggle.IsEnabled = true;
+            SyncGuardTogglesUi();
         }
     }
 
@@ -401,7 +444,7 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
 
     private async void OnAttachGuardToggled(object sender, RoutedEventArgs e)
     {
-        if (_isSyncingAgentUi || ViewModel.SelectedAgent is null) return;
+        if (_isSyncingAgentUi || _isUpdatingAgentGuard || ViewModel.SelectedAgent is null) return;
         if (sender is not ToggleSwitch toggle || ViewModel.SelectedAgent.GuardAttached == toggle.IsOn)
         {
             return;
@@ -409,6 +452,7 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
 
         bool previousState = ViewModel.SelectedAgent.GuardAttached;
         bool nextState = toggle.IsOn;
+        _isUpdatingAgentGuard = true;
         toggle.IsEnabled = false;
         try
         {
@@ -442,7 +486,9 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
         }
         finally
         {
+            _isUpdatingAgentGuard = false;
             toggle.IsEnabled = true;
+            SyncGuardTogglesUi();
         }
     }
 

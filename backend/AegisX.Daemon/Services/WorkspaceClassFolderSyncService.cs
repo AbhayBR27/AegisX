@@ -490,6 +490,20 @@ public sealed class WorkspaceClassFolderSyncService
         }
     }
 
+    public void SyncGlobalAgyHookState(
+        IReadOnlyCollection<ProjectWorkspace> allWorkspaces,
+        string? globalAgyHooksPathOverride = null)
+    {
+        ArgumentNullException.ThrowIfNull(allWorkspaces);
+
+        var effectiveGlobalPath = globalAgyHooksPathOverride ?? _globalAgyHooksPathOverride;
+        if (_syncGlobalAgyHooks || !string.IsNullOrWhiteSpace(effectiveGlobalPath))
+        {
+            bool anyGuarded = allWorkspaces.Any(w => w.IsGuardAttached);
+            SyncGlobalAgyHook(anyGuarded, ResolveGlobalAgyHooksPath(effectiveGlobalPath), _logger);
+        }
+    }
+
     public void SyncAllWorkspacesHooks(
         IReadOnlyCollection<ProjectWorkspace> allWorkspaces,
         string? globalAgyHooksPathOverride = null)
@@ -781,6 +795,8 @@ public sealed class WorkspaceClassFolderSyncService
         return Path.Combine(userProfile, ".gemini", "config", "hooks.json");
     }
 
+    private static string? _lastDeployedKey;
+
     internal static string DeployHookBridgeToLocalAppData(string? deployDirOverride = null, ILogger? logger = null)
     {
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -795,6 +811,15 @@ public sealed class WorkspaceClassFolderSyncService
         {
             try
             {
+                var sourceTicks = File.GetLastWriteTimeUtc(sourceExePath).Ticks;
+                var cacheKey = $"{targetDir}|{sourceExePath}|{sourceTicks}";
+                if (string.Equals(_lastDeployedKey, cacheKey, StringComparison.OrdinalIgnoreCase) &&
+                    File.Exists(targetExePath) &&
+                    File.GetLastWriteTimeUtc(targetExePath).Ticks >= sourceTicks)
+                {
+                    return targetExePath;
+                }
+
                 Directory.CreateDirectory(targetDir);
                 var sourceDir = Path.GetDirectoryName(sourceExePath)!;
                 foreach (var srcFile in Directory.EnumerateFiles(sourceDir))
@@ -820,6 +845,11 @@ public sealed class WorkspaceClassFolderSyncService
                         var rel = Path.GetRelativePath(sourceDir, srcRuntimeFile);
                         CopyIfNewerSafe(srcRuntimeFile, Path.Combine(targetDir, rel));
                     }
+                }
+
+                if (File.Exists(targetExePath))
+                {
+                    _lastDeployedKey = cacheKey;
                 }
             }
             catch (Exception ex)

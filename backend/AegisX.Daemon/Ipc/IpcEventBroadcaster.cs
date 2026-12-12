@@ -6,6 +6,7 @@ namespace AegisX.Daemon.Ipc;
 
 public interface IIpcSubscriberRegistry
 {
+    int SubscriberCount { get; }
     void RegisterSubscriber(string connectionId, NdjsonPipeStream stream);
     void UnregisterSubscriber(string connectionId);
 }

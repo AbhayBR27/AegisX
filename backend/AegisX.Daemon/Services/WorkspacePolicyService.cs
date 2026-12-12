@@ -182,14 +182,8 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
                 await _boundaryRepository.UpsertWorkspaceAsync(workspace, ct).ConfigureAwait(false);
             }
             _classFolderSync?.SyncWorkspace(workspace);
-            if (_osGuard is not null)
-            {
-                await _osGuard.SyncWorkspaceAsync(workspace, ct).ConfigureAwait(false);
-            }
-            if (_agentShimService is not null)
-            {
-                await _agentShimService.EnsureShimsSynchronizedAsync(ct).ConfigureAwait(false);
-            }
+            await SyncOsGuardBoundedAsync(workspace, ct).ConfigureAwait(false);
+            TriggerShimSyncInBackground();
             var wrappedPaths = _mcpWrapper?.WrapProjectConfigs(workspace, defaultAgent);
             await NotifyRulesChangedAsync(workspace, ct).ConfigureAwait(false);
             _logger.LogInformation(
@@ -269,14 +263,8 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
                 }
 
                 _classFolderSync?.SyncWorkspace(match);
-                if (_osGuard is not null)
-                {
-                    await _osGuard.SyncWorkspaceAsync(match, ct).ConfigureAwait(false);
-                }
-                if (_agentShimService is not null)
-                {
-                    await _agentShimService.EnsureShimsSynchronizedAsync(ct).ConfigureAwait(false);
-                }
+                await SyncOsGuardBoundedAsync(match, ct).ConfigureAwait(false);
+                TriggerShimSyncInBackground();
                 var primaryAgent = match.Agents.FirstOrDefault();
                 var wrappedPaths = _mcpWrapper?.WrapProjectConfigs(match, primaryAgent);
                 await NotifyRulesChangedAsync(match, ct).ConfigureAwait(false);
@@ -486,10 +474,8 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
             }
             _mcpWrapper?.UnwrapOrRestoreProjectConfigs(workspace);
             _classFolderSync?.RemoveWorkspaceClassFolder(workspace);
-            if (_osGuard is not null)
-            {
-                await _osGuard.ClearWorkspaceAsync(workspace.Path, ct).ConfigureAwait(false);
-            }
+            _classFolderSync?.SyncGlobalAgyHookState(_guardrailStore.LoadAllWorkspaces());
+            await ClearOsGuardBoundedAsync(workspace.Path, ct).ConfigureAwait(false);
             await NotifyRulesChangedAsync(updatedWorkspace: null, ct).ConfigureAwait(false);
 
             foreach (var agent in workspace.Agents)
@@ -596,13 +582,11 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
             }
 
             _classFolderSync?.SyncWorkspace(workspace);
-            if (_osGuard is not null)
+            _classFolderSync?.SyncGlobalAgyHookState(_guardrailStore.LoadAllWorkspaces());
+            await SyncOsGuardBoundedAsync(workspace, ct).ConfigureAwait(false);
+            if (attached)
             {
-                await _osGuard.SyncWorkspaceAsync(workspace, ct).ConfigureAwait(false);
-            }
-            if (attached && _agentShimService is not null)
-            {
-                await _agentShimService.EnsureShimsSynchronizedAsync(ct).ConfigureAwait(false);
+                TriggerShimSyncInBackground();
             }
             await NotifyRulesChangedAsync(workspace, ct).ConfigureAwait(false);
             _logger.LogInformation("Set workspace {WorkspaceId} Attach Guard to {Attached}.", workspace.Id, attached);
@@ -695,10 +679,8 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
             }
 
             _classFolderSync?.SyncWorkspace(workspace);
-            if (_osGuard is not null)
-            {
-                await _osGuard.SyncWorkspaceAsync(workspace, ct).ConfigureAwait(false);
-            }
+            _classFolderSync?.SyncGlobalAgyHookState(_guardrailStore.LoadAllWorkspaces());
+            await SyncOsGuardBoundedAsync(workspace, ct).ConfigureAwait(false);
             await NotifyRulesChangedAsync(workspace, ct).ConfigureAwait(false);
             _logger.LogInformation("Updated Basic Rules for workspace {WorkspaceId} ({WorkspaceName}).", workspace.Id, workspace.Name);
 
@@ -912,6 +894,78 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         {
             _mutationLock.Release();
         }
+    }
+
+    private static readonly TimeSpan BoundedOsGuardWait = TimeSpan.FromMilliseconds(250);
+
+    private async Task SyncOsGuardBoundedAsync(ProjectWorkspace workspace, CancellationToken ct)
+    {
+        if (_osGuard is null)
+        {
+            return;
+        }
+
+        // Wait briefly so small/test folders finish NTFS ACL updates inline before returning,
+        // while multi-thousand-file folders finish asynchronously inside NtfsAgentGuardService
+        // without causing 10s IPC timeouts in the desktop UI.
+        var syncTask = _osGuard.SyncWorkspaceAsync(workspace, CancellationToken.None);
+        var completed = await Task.WhenAny(syncTask, Task.Delay(BoundedOsGuardWait, ct)).ConfigureAwait(false);
+        if (completed == syncTask)
+        {
+            await syncTask.ConfigureAwait(false);
+        }
+        else
+        {
+            _ = syncTask.ContinueWith(
+                t => _logger.LogWarning(t.Exception, "Background NTFS ACL sync failed for workspace {WorkspaceId}.", workspace.Id),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+    }
+
+    private async Task ClearOsGuardBoundedAsync(string workspacePath, CancellationToken ct)
+    {
+        if (_osGuard is null || string.IsNullOrWhiteSpace(workspacePath))
+        {
+            return;
+        }
+
+        var clearTask = _osGuard.ClearWorkspaceAsync(workspacePath, CancellationToken.None);
+        var completed = await Task.WhenAny(clearTask, Task.Delay(BoundedOsGuardWait, ct)).ConfigureAwait(false);
+        if (completed == clearTask)
+        {
+            await clearTask.ConfigureAwait(false);
+        }
+        else
+        {
+            _ = clearTask.ContinueWith(
+                t => _logger.LogWarning(t.Exception, "Background NTFS ACL cleanup failed for path '{WorkspacePath}'.", workspacePath),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+    }
+
+    private void TriggerShimSyncInBackground()
+    {
+        if (_agentShimService is null)
+        {
+            return;
+        }
+
+        var shimService = _agentShimService;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await shimService.EnsureShimsSynchronizedAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Background agent shim synchronization failed.");
+            }
+        });
     }
 
     private async Task NotifyRulesChangedAsync(ProjectWorkspace? updatedWorkspace, CancellationToken ct)

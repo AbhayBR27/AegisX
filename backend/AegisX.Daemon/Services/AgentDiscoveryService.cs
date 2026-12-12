@@ -1774,6 +1774,31 @@ public sealed class AgentDiscoveryService : IAgentDiscoveryService, IDisposable
             }
         }
 
+        if (IsEmbeddedIdeCopilotWorker(proc.CommandLine, proc.MainModulePath) ||
+            (string.Equals(cleanName, "copilot", StringComparison.OrdinalIgnoreCase) &&
+             !hasShellAncestor &&
+             HasAncestorProcessNamed(proc.Pid, "devenv", processByPid, parentByPid)))
+        {
+            var vsCombined = $"{proc.MainModulePath} {proc.CommandLine}";
+            if (vsCombined.Contains(@"\Microsoft Visual Studio\", StringComparison.OrdinalIgnoreCase) ||
+                vsCombined.Contains("/Microsoft Visual Studio/", StringComparison.OrdinalIgnoreCase) ||
+                vsCombined.Contains("VSGitHubCopilotLogs", StringComparison.OrdinalIgnoreCase) ||
+                vsCombined.Contains("COPILOT_SDK_AUTH_TOKEN", StringComparison.OrdinalIgnoreCase) ||
+                HasAncestorProcessNamed(proc.Pid, "devenv", processByPid, parentByPid) ||
+                (!hasShellAncestor &&
+                 vsCombined.Contains("--headless", StringComparison.OrdinalIgnoreCase) &&
+                 vsCombined.Contains("--stdio", StringComparison.OrdinalIgnoreCase)))
+            {
+                return EmptyClassification(proc, cleanName, isNonAiServer: false);
+            }
+
+            if (string.Equals(cleanName, "copilot", StringComparison.OrdinalIgnoreCase))
+            {
+                isKnownAiBinary = false;
+                aiMeta = default;
+            }
+        }
+
         bool looksLikeNonAiServer = IsLikelyNonAiServer(cleanName, imageName, proc.CommandLine);
         bool isBehavioralExcludedTool =
             ExcludedBehavioralCliTools.Contains(cleanName) ||
@@ -3535,6 +3560,63 @@ public sealed class AgentDiscoveryService : IAgentDiscoveryService, IDisposable
                normalized.Contains("@aws/amazon-q-developer-cli", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static bool HasAncestorProcessNamed(
+        int pid,
+        string targetCleanName,
+        IReadOnlyDictionary<int, ProcessSample> processByPid,
+        IReadOnlyDictionary<int, int> parentByPid)
+    {
+        var visited = new HashSet<int> { pid };
+        int current = pid;
+        for (int depth = 0; depth < 8 && parentByPid.TryGetValue(current, out int parentPid) && parentPid > 0; depth++)
+        {
+            if (!visited.Add(parentPid))
+            {
+                break;
+            }
+
+            if (processByPid.TryGetValue(parentPid, out var parentProc))
+            {
+                var pName = KernelProcessGraphService.NormalizeProcessName(parentProc.ProcessName);
+                if (string.Equals(pName, targetCleanName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            current = parentPid;
+        }
+
+        return false;
+    }
+
+    private static bool IsEmbeddedIdeCopilotWorker(string? commandLine, string? imagePathName)
+    {
+        var combined = $"{imagePathName} {commandLine}".Trim();
+        if (string.IsNullOrWhiteSpace(combined))
+        {
+            return false;
+        }
+
+        if (combined.Contains("copilot-language-server", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains(@"\.vscode\extensions\", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("/.vscode/extensions/", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains(@"\.vscode-insiders\extensions\", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("/.vscode-insiders/extensions/", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains(@"\Microsoft Visual Studio\", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("/Microsoft Visual Studio/", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("VSGitHubCopilotLogs", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("COPILOT_SDK_AUTH_TOKEN", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // SDK/IDE headless stdio workers (never an interactive user CLI launch)
+        return combined.Contains("--headless", StringComparison.OrdinalIgnoreCase) &&
+               combined.Contains("--stdio", StringComparison.OrdinalIgnoreCase) &&
+               ContainsWordToken(combined, "copilot");
+    }
+
     private static bool IsGitHubCopilotCliInvocation(string? commandLine, string? imagePathName)
     {
         var combined = $"{imagePathName} {commandLine}".Trim();
@@ -3543,10 +3625,9 @@ public sealed class AgentDiscoveryService : IAgentDiscoveryService, IDisposable
             return false;
         }
 
-        // Never treat VS Code's language server or .vscode extension folder as standalone Copilot CLI.
-        if (combined.Contains("copilot-language-server", StringComparison.OrdinalIgnoreCase) ||
-            combined.Contains(@"\.vscode\extensions\", StringComparison.OrdinalIgnoreCase) ||
-            combined.Contains("/.vscode/extensions/", StringComparison.OrdinalIgnoreCase))
+        // Never treat IDE-embedded Copilot extensions, Visual Studio CopilotCli SDK workers,
+        // or copilot-language-server as standalone GitHub Copilot CLI.
+        if (IsEmbeddedIdeCopilotWorker(commandLine, imagePathName))
         {
             return false;
         }
@@ -3741,6 +3822,17 @@ public sealed class AgentDiscoveryService : IAgentDiscoveryService, IDisposable
         if (HasInternalHelperBinaryPattern(imgClean, imgClean))
         {
             return (null, null, null, false, false, false, null, null, true);
+        }
+
+        // Visual Studio's embedded headless Copilot SDK worker (devenv.exe -> CopilotCli\copilot.exe --headless --stdio)
+        // must remain an internal IDE helper and never trigger CLI Agent prompts or notifications.
+        if (IsEmbeddedIdeCopilotWorker(commandLine, imagePathName) &&
+            (combined.Contains(@"\Microsoft Visual Studio\", StringComparison.OrdinalIgnoreCase) ||
+             combined.Contains("/Microsoft Visual Studio/", StringComparison.OrdinalIgnoreCase) ||
+             combined.Contains("VSGitHubCopilotLogs", StringComparison.OrdinalIgnoreCase) ||
+             combined.Contains("COPILOT_SDK_AUTH_TOKEN", StringComparison.OrdinalIgnoreCase)))
+        {
+            return (null, null, "GitHub Copilot", false, false, false, null, null, true);
         }
 
         // Verified wrapper AI CLI commands (strict top-level executable/entrypoint only, never WindowsGui binaries)

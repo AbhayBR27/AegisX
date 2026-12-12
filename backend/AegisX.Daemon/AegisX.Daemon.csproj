@@ -3,8 +3,31 @@
     <RootNamespace>AegisX.Daemon</RootNamespace>
     <AssemblyName>AegisX.Daemon</AssemblyName>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
-    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishReadyToRun>true</PublishReadyToRun>	  
   </PropertyGroup>
+
+	<PropertyGroup>
+		<!-- WinExe stops a black console window from popping up when the backend starts -->
+		<OutputType>WinExe</OutputType>
+		<TargetFramework>net8.0-windows</TargetFramework>
+
+		<!-- Turns on Windows Forms so we can use NotifyIcon for the system tray -->
+		<UseWindowsForms>true</UseWindowsForms>
+
+		<!-- Sets your logo as the icon for AegisX.Daemon.exe in File Explorer -->
+		<ApplicationIcon>..\..\aegis-logo.ico</ApplicationIcon>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- Prevents automatic WinForms imports from clashing with other classes like Timer -->
+		<Using Remove="System.Windows.Forms" />
+		<Using Remove="System.Drawing" />
+
+		<!-- Packs your existing logo inside the exe so TrayIconWorker can load it -->
+		<EmbeddedResource Include="..\..\aegis-logo.ico" Link="aegis-logo.ico" />
+	</ItemGroup>
+	
+
 
   <ItemGroup>
     <ProjectReference Include="..\..\AegisX.Core\AegisX.Core.csproj" />

@@ -119,33 +119,46 @@ public sealed class NtfsAgentGuardService : IWorkspaceOsGuard
             var dirInfo = new DirectoryInfo(workspacePath);
             var security = dirInfo.GetAccessControl(AccessControlSections.Access);
 
-            bool hadExplicitRestrictedRules = HasExplicitSidRule(security, RestrictedSid);
-            security.PurgeAccessRules(RestrictedSid);
-
-            if (blockListDir)
+            if (!HasExactRestrictedRules(security, blockListDir, blockReadFile))
             {
-                security.AddAccessRule(new FileSystemAccessRule(
-                    RestrictedSid,
-                    FileSystemRights.ListDirectory,
-                    InheritanceFlags.ContainerInherit,
-                    PropagationFlags.None,
-                    AccessControlType.Deny));
-            }
+                bool hadExplicitRestrictedRules = HasExplicitSidRule(security, RestrictedSid);
+                if (hadExplicitRestrictedRules)
+                {
+                    security.PurgeAccessRules(RestrictedSid);
+                    ProjectFolderGuardWorker.SuppressInternalWritePath(workspacePath);
+                    dirInfo.SetAccessControl(security);
+                }
 
-            if (blockReadFile)
-            {
-                security.AddAccessRule(new FileSystemAccessRule(
-                    RestrictedSid,
-                    FileSystemRights.ReadData,
-                    InheritanceFlags.ObjectInherit,
-                    PropagationFlags.InheritOnly,
-                    AccessControlType.Deny));
-            }
+                if (blockListDir || blockReadFile)
+                {
+                    if (hadExplicitRestrictedRules)
+                    {
+                        security = dirInfo.GetAccessControl(AccessControlSections.Access);
+                    }
 
-            if (hadExplicitRestrictedRules || blockListDir || blockReadFile)
-            {
-                ProjectFolderGuardWorker.SuppressInternalWritePath(workspacePath);
-                dirInfo.SetAccessControl(security);
+                    if (blockListDir)
+                    {
+                        security.AddAccessRule(new FileSystemAccessRule(
+                            RestrictedSid,
+                            FileSystemRights.ListDirectory,
+                            InheritanceFlags.ContainerInherit,
+                            PropagationFlags.None,
+                            AccessControlType.Deny));
+                    }
+
+                    if (blockReadFile)
+                    {
+                        security.AddAccessRule(new FileSystemAccessRule(
+                            RestrictedSid,
+                            FileSystemRights.ReadData,
+                            InheritanceFlags.ObjectInherit,
+                            PropagationFlags.InheritOnly,
+                            AccessControlType.Deny));
+                    }
+
+                    ProjectFolderGuardWorker.SuppressInternalWritePath(workspacePath);
+                    dirInfo.SetAccessControl(security);
+                }
             }
 
             SyncMetadataFoldersLocked(workspacePath, allowMetadataRead: blockListDir || blockReadFile);
@@ -210,26 +223,34 @@ public sealed class NtfsAgentGuardService : IWorkspaceOsGuard
 
                 if (allowMetadataRead)
                 {
-                    if (!metaSecurity.AreAccessRulesProtected)
+                    if (!HasExactMetadataAllowRule(metaSecurity))
                     {
-                        metaSecurity.SetAccessRuleProtection(isProtected: true, preserveInheritance: true);
+                        if (!metaSecurity.AreAccessRulesProtected)
+                        {
+                            metaSecurity.SetAccessRuleProtection(isProtected: true, preserveInheritance: true);
+                            ProjectFolderGuardWorker.SuppressInternalWritePath(metaDir);
+                            metaInfo.SetAccessControl(metaSecurity);
+                            metaSecurity = metaInfo.GetAccessControl(AccessControlSections.Access);
+                            hadRule = HasExplicitSidRule(metaSecurity, RestrictedSid);
+                        }
+
+                        if (hadRule)
+                        {
+                            metaSecurity.PurgeAccessRules(RestrictedSid);
+                        }
+
+                        metaSecurity.AddAccessRule(new FileSystemAccessRule(
+                            RestrictedSid,
+                            FileSystemRights.ReadData |
+                            FileSystemRights.ListDirectory |
+                            FileSystemRights.ReadAttributes |
+                            FileSystemRights.ReadExtendedAttributes,
+                            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                            PropagationFlags.None,
+                            AccessControlType.Allow));
                         ProjectFolderGuardWorker.SuppressInternalWritePath(metaDir);
                         metaInfo.SetAccessControl(metaSecurity);
-                        metaSecurity = metaInfo.GetAccessControl(AccessControlSections.Access);
                     }
-
-                    metaSecurity.PurgeAccessRules(RestrictedSid);
-                    metaSecurity.AddAccessRule(new FileSystemAccessRule(
-                        RestrictedSid,
-                        FileSystemRights.ReadData |
-                        FileSystemRights.ListDirectory |
-                        FileSystemRights.ReadAttributes |
-                        FileSystemRights.ReadExtendedAttributes,
-                        InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-                        PropagationFlags.None,
-                        AccessControlType.Allow));
-                    ProjectFolderGuardWorker.SuppressInternalWritePath(metaDir);
-                    metaInfo.SetAccessControl(metaSecurity);
                 }
                 else if (hadRule || metaSecurity.AreAccessRulesProtected)
                 {
@@ -243,6 +264,111 @@ public sealed class NtfsAgentGuardService : IWorkspaceOsGuard
             {
             }
         }
+    }
+
+    private static bool HasExactRestrictedRules(DirectorySecurity security, bool blockListDir, bool blockReadFile)
+    {
+        bool foundListDeny = false;
+        bool foundReadDeny = false;
+        bool foundMergedBoth = false;
+        int explicitCount = 0;
+
+        var rules = security.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier));
+        foreach (AuthorizationRule rule in rules)
+        {
+            if (!rule.IdentityReference.Equals(RestrictedSid) || rule is not FileSystemAccessRule fsRule)
+            {
+                continue;
+            }
+
+            explicitCount++;
+            if (fsRule.AccessControlType != AccessControlType.Deny)
+            {
+                return false;
+            }
+
+            bool isMergedBoth =
+                fsRule.FileSystemRights.HasFlag(FileSystemRights.ReadData) &&
+                fsRule.InheritanceFlags == (InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit) &&
+                fsRule.PropagationFlags == PropagationFlags.None;
+
+            bool isListDeny =
+                fsRule.FileSystemRights.HasFlag(FileSystemRights.ListDirectory) &&
+                fsRule.InheritanceFlags == InheritanceFlags.ContainerInherit &&
+                fsRule.PropagationFlags == PropagationFlags.None;
+
+            bool isReadDeny =
+                fsRule.FileSystemRights.HasFlag(FileSystemRights.ReadData) &&
+                fsRule.InheritanceFlags == InheritanceFlags.ObjectInherit &&
+                fsRule.PropagationFlags == PropagationFlags.InheritOnly;
+
+            if (isMergedBoth)
+            {
+                foundMergedBoth = true;
+            }
+            else if (isListDeny)
+            {
+                foundListDeny = true;
+            }
+            else if (isReadDeny)
+            {
+                foundReadDeny = true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (blockListDir && blockReadFile && foundMergedBoth && explicitCount == 1)
+        {
+            return true;
+        }
+
+        int expectedCount = (blockListDir ? 1 : 0) + (blockReadFile ? 1 : 0);
+        return explicitCount == expectedCount &&
+               foundListDeny == blockListDir &&
+               foundReadDeny == blockReadFile;
+    }
+
+    private static bool HasExactMetadataAllowRule(DirectorySecurity security)
+    {
+        if (!security.AreAccessRulesProtected)
+        {
+            return false;
+        }
+
+        const FileSystemRights expectedRights =
+            FileSystemRights.ReadData |
+            FileSystemRights.ListDirectory |
+            FileSystemRights.ReadAttributes |
+            FileSystemRights.ReadExtendedAttributes;
+
+        bool foundAllow = false;
+        int explicitCount = 0;
+        var rules = security.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier));
+        foreach (AuthorizationRule rule in rules)
+        {
+            if (!rule.IdentityReference.Equals(RestrictedSid) || rule is not FileSystemAccessRule fsRule)
+            {
+                continue;
+            }
+
+            explicitCount++;
+            if (fsRule.AccessControlType == AccessControlType.Allow &&
+                (fsRule.FileSystemRights & expectedRights) == expectedRights &&
+                fsRule.InheritanceFlags == (InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit) &&
+                fsRule.PropagationFlags == PropagationFlags.None)
+            {
+                foundAllow = true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        return foundAllow && explicitCount == 1;
     }
 
     private static bool HasExplicitSidRule(DirectorySecurity security, SecurityIdentifier sid)

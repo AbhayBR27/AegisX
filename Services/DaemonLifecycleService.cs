@@ -28,8 +28,8 @@ public sealed class DaemonLifecycleService : IDisposable
 {
     private static readonly TimeSpan PipeProbeTimeout = TimeSpan.FromMilliseconds(350);
     private static readonly TimeSpan ReadinessPollInterval = TimeSpan.FromMilliseconds(150);
-    private static readonly TimeSpan ReadinessTimeout = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan ExistingProcessWaitTimeout = TimeSpan.FromMilliseconds(1800);
+    private static readonly TimeSpan ReadinessTimeout = TimeSpan.FromSeconds(25);
+    private static readonly TimeSpan ExistingProcessWaitTimeout = TimeSpan.FromMilliseconds(2500);
 
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly ConcurrentQueue<string> _recentOutputLines = new();
@@ -38,7 +38,10 @@ public sealed class DaemonLifecycleService : IDisposable
     private JobObjectHost? _jobObject;
     private string? _activeEndpoint;
     private bool _isExternallyManaged;
+    private volatile bool _shuttingDown;
     private int _disposed;
+
+    public void DisableAutoRestart() => _shuttingDown = true;
 
     public bool IsOwnedDaemonRunning
     {
@@ -90,6 +93,16 @@ public sealed class DaemonLifecycleService : IDisposable
         CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+
+        if (_shuttingDown)
+        {
+            return new DaemonEnsureResult(
+                IsReady: false,
+                IsExternallyManaged: false,
+                Pid: null,
+                StatusMessage: "Application shutting down.",
+                Error: null);
+        }
 
         string normalizedEndpoint;
         string pipeName;
@@ -189,14 +202,14 @@ public sealed class DaemonLifecycleService : IDisposable
                 }
             }
 
-            if (!allowSpawn)
+            if (!allowSpawn || _shuttingDown)
             {
                 return new DaemonEnsureResult(
                     IsReady: false,
                     IsExternallyManaged: false,
                     Pid: null,
-                    StatusMessage: "Daemon is offline.",
-                    Error: $"Named pipe {normalizedEndpoint} is not reachable.");
+                    StatusMessage: _shuttingDown ? "Application shutting down." : "Daemon is offline.",
+                    Error: _shuttingDown ? null : $"Named pipe {normalizedEndpoint} is not reachable.");
             }
 
             // 4. Locate AegisX.Daemon binary and spawn hidden.
@@ -337,6 +350,108 @@ public sealed class DaemonLifecycleService : IDisposable
     /// Synchronously shuts down any daemon spawned by this UI session (leaving externally managed services untouched).
     /// Safe to invoke from MainWindow.Closed and AppDomain.ProcessExit.
     /// </summary>
+    public async Task ShutdownAllSessionDaemonsAsync(AegisPipeClient? pipeClient = null)
+    {
+        DisableAutoRestart();
+
+        if (pipeClient is { IsConnected: true })
+        {
+            try
+            {
+                using var shutdownCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(350));
+                _ = await pipeClient.SendDaemonShutdownAsync(shutdownCts.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+        }
+
+        int currentSession = Process.GetCurrentProcess().SessionId;
+        long deadline = Environment.TickCount64 + 550;
+        while (Environment.TickCount64 < deadline)
+        {
+            if (!HasSessionDaemonProcess(currentSession))
+            {
+                break;
+            }
+
+            await Task.Delay(50).ConfigureAwait(false);
+        }
+
+        try
+        {
+            var remaining = Process.GetProcessesByName("AegisX.Daemon");
+            try
+            {
+                foreach (var proc in remaining)
+                {
+                    try
+                    {
+                        if (!proc.HasExited && proc.SessionId == currentSession)
+                        {
+                            AegisClientLogger.Info("DaemonLifecycle", $"Terminating remaining session AegisX.Daemon (PID {proc.Id}).");
+                            proc.Kill(entireProcessTree: true);
+                            proc.WaitForExit(350);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        AegisClientLogger.Warn("DaemonLifecycle", $"Error terminating session daemon PID {proc.Id}.", ex);
+                    }
+                }
+            }
+            finally
+            {
+                foreach (var proc in remaining)
+                {
+                    proc.Dispose();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AegisClientLogger.Warn("DaemonLifecycle", "Error enumerating session daemon processes during shutdown.", ex);
+        }
+
+        CleanupOwnedHandlesUnlocked();
+    }
+
+    private static bool HasSessionDaemonProcess(int sessionId)
+    {
+        try
+        {
+            var procs = Process.GetProcessesByName("AegisX.Daemon");
+            try
+            {
+                foreach (var p in procs)
+                {
+                    try
+                    {
+                        if (!p.HasExited && p.SessionId == sessionId)
+                        {
+                            return true;
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            finally
+            {
+                foreach (var p in procs)
+                {
+                    p.Dispose();
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return false;
+    }
+
     public void ShutdownOwnedDaemon()
     {
         if (Volatile.Read(ref _isExternallyManaged))
@@ -369,7 +484,7 @@ public sealed class DaemonLifecycleService : IDisposable
             return;
         }
 
-        ShutdownOwnedDaemon();
+        //ShutdownOwnedDaemon();
         _lifecycleLock.Dispose();
     }
 

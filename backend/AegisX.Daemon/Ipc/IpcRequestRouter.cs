@@ -3,6 +3,7 @@ using AegisX.Daemon.Contracts;
 using AegisX.Daemon.Services;
 using AegisX.Models;
 using AegisX.Services;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace AegisX.Daemon.Ipc;
@@ -21,6 +22,8 @@ public sealed class IpcRequestRouter
     private readonly KernelProcessGraphService? _processGraph;
     private readonly IRuleSnapshotCache? _ruleCache;
     private readonly IWorkspaceGuardrailStore? _guardrailStore;
+    private readonly StartupRegistrationService? _startupService;
+    private readonly IHostApplicationLifetime? _hostLifetime;
 
     public IpcRequestRouter(
         IPolicyEvaluationService policyEvaluation,
@@ -34,7 +37,9 @@ public sealed class IpcRequestRouter
         ICliExecutionGuardService? cliExecutionGuard = null,
         KernelProcessGraphService? processGraph = null,
         IRuleSnapshotCache? ruleCache = null,
-        IWorkspaceGuardrailStore? guardrailStore = null)
+        IWorkspaceGuardrailStore? guardrailStore = null,
+        StartupRegistrationService? startupService = null,
+        IHostApplicationLifetime? hostLifetime = null)
     {
         _policyEvaluation = policyEvaluation ?? throw new ArgumentNullException(nameof(policyEvaluation));
         _approvalQueue = approvalQueue ?? throw new ArgumentNullException(nameof(approvalQueue));
@@ -48,6 +53,8 @@ public sealed class IpcRequestRouter
         _processGraph = processGraph;
         _ruleCache = ruleCache;
         _guardrailStore = guardrailStore;
+        _startupService = startupService;
+        _hostLifetime = hostLifetime;
     }
 
     public async Task<IpcEnvelope> RouteAsync(
@@ -311,6 +318,43 @@ public sealed class IpcRequestRouter
                         ? new IpcAckResponse(false, "Invalid cli-guard/decide payload.")
                         : await _cliExecutionGuard.DecidePendingAsync(payload, ct).ConfigureAwait(false);
                     return IpcEnvelope.CreateReply(request.Id, IpcMessageTypes.Ack, ack);
+                }
+
+                case IpcMessageTypes.TrayGetState:
+                {
+                    bool enabled = _startupService?.IsEnabled() ?? false;
+                    return IpcEnvelope.CreateReply(request.Id, IpcMessageTypes.TrayState, new TrayStateDto(enabled));
+                }
+
+                case IpcMessageTypes.TraySetStartup:
+                {
+                    var payload = request.DeserializePayload<TraySetStartupRequest>();
+                    if (payload is not null && _startupService is not null)
+                    {
+                        _ = _startupService.SetEnabled(payload.Enable);
+                    }
+
+                    bool enabled = _startupService?.IsEnabled() ?? false;
+                    return IpcEnvelope.CreateReply(request.Id, IpcMessageTypes.TrayState, new TrayStateDto(enabled));
+                }
+
+                case IpcMessageTypes.DaemonShutdown:
+                case IpcMessageTypes.TrayShutdownDaemon:
+                {
+                    if (_hostLifetime is not null)
+                    {
+                        var lifetime = _hostLifetime;
+                        _ = Task.Run(async () =>
+                        {
+                            await Task.Delay(75, CancellationToken.None).ConfigureAwait(false);
+                            lifetime.StopApplication();
+                        });
+                    }
+
+                    return IpcEnvelope.CreateReply(
+                        request.Id,
+                        IpcMessageTypes.Ack,
+                        new IpcAckResponse(true, "Stopping AegisX Daemon."));
                 }
 
                 default:

@@ -1,5 +1,7 @@
 using System;
+using System.ComponentModel;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using AegisX.Models;
 using AegisX.Services;
 using AegisX.ViewModels;
@@ -11,6 +13,7 @@ namespace AegisX.Views;
 public sealed partial class DashboardPage : Page
 {
     public MainViewModel ViewModel => App.ViewModel;
+    private readonly ConditionalWeakTable<ToggleSwitch, PropertyChangedEventHandler> _toggleSubscriptions = new();
     private bool _isRegisterDialogOpen;
     private bool _isSyncingToggle;
 
@@ -19,9 +22,80 @@ public sealed partial class DashboardPage : Page
         InitializeComponent();
     }
 
+    private void OnWorkspaceToggleLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleSwitch { Tag: ProjectWorkspace workspace } toggle)
+        {
+            return;
+        }
+
+        if (_toggleSubscriptions.TryGetValue(toggle, out var oldHandler))
+        {
+            workspace.PropertyChanged -= oldHandler;
+            _toggleSubscriptions.Remove(toggle);
+        }
+
+        PropertyChangedEventHandler handler = (_, args) =>
+        {
+            if (args.PropertyName is not (null or "" or nameof(ProjectWorkspace.GuardEnabled) or nameof(ProjectWorkspace.IsGuardAttached)))
+            {
+                return;
+            }
+
+            if (!toggle.IsEnabled)
+            {
+                return;
+            }
+
+            _isSyncingToggle = true;
+            try
+            {
+                if (toggle.IsOn != workspace.GuardEnabled)
+                {
+                    toggle.IsOn = workspace.GuardEnabled;
+                }
+            }
+            finally
+            {
+                _isSyncingToggle = false;
+            }
+        };
+
+        workspace.PropertyChanged += handler;
+        _toggleSubscriptions.AddOrUpdate(toggle, handler);
+
+        if (toggle.IsEnabled)
+        {
+            _isSyncingToggle = true;
+            try
+            {
+                if (toggle.IsOn != workspace.GuardEnabled)
+                {
+                    toggle.IsOn = workspace.GuardEnabled;
+                }
+            }
+            finally
+            {
+                _isSyncingToggle = false;
+            }
+        }
+    }
+
+    private void OnWorkspaceToggleUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleSwitch toggle && _toggleSubscriptions.TryGetValue(toggle, out var handler))
+        {
+            if (toggle.Tag is ProjectWorkspace workspace)
+            {
+                workspace.PropertyChanged -= handler;
+            }
+            _toggleSubscriptions.Remove(toggle);
+        }
+    }
+
     private async void OnWorkspaceGuardToggled(object sender, RoutedEventArgs e)
     {
-        if (_isSyncingToggle || sender is not ToggleSwitch { Tag: ProjectWorkspace workspace } toggle)
+        if (_isSyncingToggle || sender is not ToggleSwitch { Tag: ProjectWorkspace workspace } toggle || !toggle.IsEnabled)
         {
             return;
         }
@@ -36,41 +110,34 @@ public sealed partial class DashboardPage : Page
         try
         {
             var (ok, error) = await ViewModel.ToggleWorkspaceGuardAsync(workspace, targetState);
-            if (!ok)
+            if (!ok && !string.IsNullOrWhiteSpace(error) && !ViewModel.HasError)
             {
-                _isSyncingToggle = true;
-                try
-                {
-                    toggle.IsOn = workspace.GuardEnabled;
-                }
-                finally
-                {
-                    _isSyncingToggle = false;
-                }
-
-                if (!string.IsNullOrWhiteSpace(error))
-                {
-                    ViewModel.ReportNonFatalError(error);
-                }
+                ViewModel.ReportNonFatalError(error);
             }
         }
         catch (Exception ex)
         {
             AegisClientLogger.Warn("DashboardPage", "Failed toggling workspace guard.", ex);
-            _isSyncingToggle = true;
-            try
-            {
-                toggle.IsOn = workspace.GuardEnabled;
-            }
-            finally
-            {
-                _isSyncingToggle = false;
-            }
             ViewModel.ReportNonFatalError($"Failed toggling workspace guard: {ex.Message}");
         }
         finally
         {
             toggle.IsEnabled = true;
+            _isSyncingToggle = true;
+            try
+            {
+                var current = ViewModel.Workspaces.FirstOrDefault(
+                    w => string.Equals(w.Id, workspace.Id, StringComparison.OrdinalIgnoreCase))
+                    ?? workspace;
+                if (toggle.IsOn != current.GuardEnabled)
+                {
+                    toggle.IsOn = current.GuardEnabled;
+                }
+            }
+            finally
+            {
+                _isSyncingToggle = false;
+            }
         }
     }
 

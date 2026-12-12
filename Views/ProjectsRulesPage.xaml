@@ -287,7 +287,6 @@
                                                     x:Name="WorkspaceAttachGuardToggle"
                                                     Grid.Column="1"
                                                     VerticalAlignment="Center"
-                                                    IsOn="{x:Bind ViewModel.SelectedWorkspaceGuardAttached, Mode=OneWay}"
                                                     OffContent=""
                                                     OnContent=""
                                                     Style="{StaticResource AegisToggleSwitchStyle}"
@@ -618,7 +617,6 @@
                                             <ToggleSwitch
                                                 x:Name="AttachGuardToggle"
                                                 VerticalAlignment="Center"
-                                                IsOn="{x:Bind ViewModel.SelectedAgent.GuardAttached, Mode=OneWay}"
                                                 OffContent=""
                                                 OnContent=""
                                                 Style="{StaticResource AegisToggleSwitchStyle}"

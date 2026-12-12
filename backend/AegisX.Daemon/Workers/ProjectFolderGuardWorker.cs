@@ -59,6 +59,8 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
     private readonly IIpcEventBroadcaster? _broadcaster;
     private readonly ITelemetryAuditChannel? _auditChannel;
     private readonly IProcessTokenInspector? _tokenInspector;
+    private readonly IWorkspaceOsGuard? _osGuard;
+    private readonly IAgentShimService? _agentShimService;
 
     private readonly SemaphoreSlim _syncGate = new(1, 1);
     private readonly ConcurrentDictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
@@ -95,7 +97,9 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
         ITelemetryRepository? telemetryRepository = null,
         IIpcEventBroadcaster? broadcaster = null,
         ITelemetryAuditChannel? auditChannel = null,
-        IProcessTokenInspector? tokenInspector = null)
+        IProcessTokenInspector? tokenInspector = null,
+        IWorkspaceOsGuard? osGuard = null,
+        IAgentShimService? agentShimService = null)
     {
         _guardrailStore = guardrailStore ?? throw new ArgumentNullException(nameof(guardrailStore));
         _ruleCache = ruleCache ?? throw new ArgumentNullException(nameof(ruleCache));
@@ -110,12 +114,67 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
         _broadcaster = broadcaster;
         _auditChannel = auditChannel;
         _tokenInspector = tokenInspector;
+        _osGuard = osGuard;
+        _agentShimService = agentShimService;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Yield immediately so NamedPipeIpcServerWorker starts listening on the pipe without
+        // waiting on workspace watcher/ACL/shim synchronization.
+        await Task.Yield();
+
         _hostToken = stoppingToken;
-        await SyncWatchersAsync(stoppingToken).ConfigureAwait(false);
+        try
+        {
+            var initialSnap = _ruleCache.Current;
+            IReadOnlyList<ProjectWorkspace> initialWorkspaces = initialSnap.Version > 0 && !initialSnap.IsTamperedDenyAll
+                ? initialSnap.Workspaces
+                : _guardrailStore.LoadAllWorkspaces();
+
+            if (_classFolderSync is not null)
+            {
+                foreach (var ws in initialWorkspaces.Where(w => !string.IsNullOrWhiteSpace(w.Path) && Directory.Exists(w.Path)))
+                {
+                    _classFolderSync.SyncWorkspace(ws);
+                }
+
+                _classFolderSync.SyncAllWorkspacesHooks(initialWorkspaces);
+            }
+            else if (_mcpWrapper is not null)
+            {
+                foreach (var ws in initialWorkspaces.Where(w => !string.IsNullOrWhiteSpace(w.Path) && Directory.Exists(w.Path)))
+                {
+                    if (ws.IsGuardAttached)
+                    {
+                        _mcpWrapper.SyncWorkspaceHooks(ws);
+                    }
+                    else
+                    {
+                        _mcpWrapper.RemoveWorkspaceHooks(ws);
+                    }
+                }
+            }
+
+            await SyncWatchersAsync(stoppingToken).ConfigureAwait(false);
+            if (_osGuard is not null)
+            {
+                await _osGuard.SyncAllWorkspacesAsync(initialWorkspaces, stoppingToken).ConfigureAwait(false);
+            }
+
+            if (_agentShimService is not null)
+            {
+                await _agentShimService.EnsureShimsSynchronizedAsync(stoppingToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Non-fatal error during initial ProjectFolderGuardWorker startup sync.");
+        }
 
         using var timer = new PeriodicTimer(ChildScanInterval);
         try
@@ -149,30 +208,6 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
                             !string.IsNullOrWhiteSpace(w.Path) &&
                             Directory.Exists(w.Path))
                 .ToDictionary(w => w.Id, StringComparer.OrdinalIgnoreCase);
-
-            if (_classFolderSync is not null)
-            {
-                foreach (var ws in workspaces.Where(w => !string.IsNullOrWhiteSpace(w.Path) && Directory.Exists(w.Path)))
-                {
-                    _classFolderSync.SyncWorkspace(ws);
-                }
-
-                _classFolderSync.SyncAllWorkspacesHooks(workspaces);
-            }
-            else if (_mcpWrapper is not null)
-            {
-                foreach (var ws in workspaces.Where(w => !string.IsNullOrWhiteSpace(w.Path) && Directory.Exists(w.Path)))
-                {
-                    if (ws.IsGuardAttached)
-                    {
-                        _mcpWrapper.SyncWorkspaceHooks(ws);
-                    }
-                    else
-                    {
-                        _mcpWrapper.RemoveWorkspaceHooks(ws);
-                    }
-                }
-            }
 
             foreach (var existingId in _watchers.Keys.ToArray())
             {

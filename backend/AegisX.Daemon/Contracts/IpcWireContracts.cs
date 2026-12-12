@@ -69,6 +69,12 @@ public static class IpcMessageTypes
     public const string CliGuardSetMode = "cli-guard/set-mode";
     public const string CliGuardDecide = "cli-guard/decide";
 
+    // System Tray <-> Desktop App Routes
+    public const string TrayGetState = "tray/get-state";
+    public const string TraySetStartup = "tray/set-startup";
+    public const string TrayShutdownDaemon = "tray/shutdown-daemon";
+    public const string DaemonShutdown = "daemon/shutdown";
+
     // Daemon -> Console (Responses)
     public const string StateSnapshot = "state.snapshot";
     public const string WorkspaceRegistered = "workspace.registered";
@@ -77,6 +83,7 @@ public static class IpcMessageTypes
     public const string DetectedAgentsList = "agents.detected.list";
     public const string WorkspaceMcpConfigResult = "workspace.mcp_config";
     public const string CliGuardModeState = "cli-guard.mode_state";
+    public const string TrayState = "tray.state";
     public const string Ack = "ack";
 
     // Daemon -> Console (Push Events)
@@ -93,6 +100,7 @@ public static class IpcMessageTypes
     public const string CliGuardModeChanged = "cli-guard.mode-changed";
     public const string CliGuardApprovalRequested = "cli-guard.approval-requested";
     public const string CliGuardApprovalResolved = "cli-guard.approval-resolved";
+    public const string TrayMenuRequested = "tray.menu_requested";
 }
 
 public sealed record IpcEnvelope(
@@ -232,6 +240,18 @@ public sealed record SetCliExecutionModeRequest(
 public sealed record CliApprovalDecisionRequest(
     string RequestId,
     bool Allow);
+
+public sealed record TrayStateDto(
+    bool RunOnStartup);
+
+public sealed record TraySetStartupRequest(
+    bool Enable);
+
+public sealed record TrayMenuRequestedEvent(
+    int CursorX,
+    int CursorY,
+    bool RunOnStartup,
+    DateTimeOffset TimestampUtc);
 
 public sealed record CliApprovalResolvedEvent(
     string RequestId,

@@ -3822,4 +3822,88 @@ public sealed class Phase3ControlPlaneTests
         Assert.Contains(controller.WrittenTerminations, w =>
             w.Pid == 9812 && w.ShellPid == 9800 && w.Message.Contains("was denied by user.", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task AgentDiscovery_VisualStudioEmbeddedCopilotWorker_DoesNotTriggerCopilotCliPrompt()
+    {
+        using var temp = new TempDirectoryScope("aegisx-vs-copilot-filter");
+        var wsDir = temp.CreateSubdirectory("SampleVsApp");
+        var options = Options.Create(new AegisOptions
+        {
+            Storage = new StorageOptions
+            {
+                VaultDirectory = temp.CreateSubdirectory("vault"),
+                TelemetryDatabasePath = Path.Combine(temp.Path, "telemetry.db"),
+                LogsDirectory = temp.CreateSubdirectory("logs")
+            }
+        });
+
+        using var connFactory = new SqliteConnectionFactory(options.Value.Storage.TelemetryDatabasePath, "WAL");
+        await new SchemaBootstrapper(connFactory, NullLogger<SchemaBootstrapper>.Instance).EnsureInitializedAsync();
+
+        var telemetryRepo = new TelemetryRepository(connFactory);
+        var proxyRepo = new ActiveProxyRepository(connFactory);
+        using var store = new WorkspaceGuardrailStore(options);
+        store.WarmUp();
+        var cache = new RuleSnapshotCache(store, NullLogger<RuleSnapshotCache>.Instance);
+        cache.ReloadFromStore();
+
+        var discovery = new AgentDiscoveryService(proxyRepo, store, NullLogger<AgentDiscoveryService>.Instance, cache);
+        var controller = new FakeProcessExecutionController();
+        var broadcaster = new RecordingBroadcaster();
+        var guard = new CliExecutionGuardService(
+            controller,
+            NullLogger<CliExecutionGuardService>.Instance,
+            connFactory,
+            discovery,
+            broadcaster: broadcaster);
+        await guard.InitializeAsync();
+        await guard.SetModeAsync(CliExecutionMode.AskUser);
+
+        var t0 = DateTimeOffset.UtcNow;
+        var vsCopilotExe = @"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CopilotCli\copilot.exe";
+        var vsCopilotCmd = $"\"{vsCopilotExe}\" --no-auto-update --disable-builtin-mcps --log-dir C:\\Users\\dev\\AppData\\Local\\Temp\\VSGitHubCopilotLogs\\id\\cli_logs --headless --stdio --auth-token-env COPILOT_SDK_AUTH_TOKEN --no-auto-login";
+
+        // 1. Visual Studio's embedded headless CopilotCli worker must NOT surface as GitHub Copilot CLI or trigger AskUser.
+        var snap1 = discovery.ReconcileSimulatedState(
+            Array.Empty<ActiveProxyRecord>(),
+            Array.Empty<ProjectWorkspace>(),
+            [
+                new(20440, "devenv", @"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\devenv.exe", @"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\devenv.exe", t0.AddMinutes(-10), wsDir, 4),
+                new(6492, "copilot", vsCopilotCmd, vsCopilotExe, t0, wsDir, 20440)
+            ],
+            Array.Empty<AgentDiscoveryService.TcpConnectionSample>(),
+            new Dictionary<IPAddress, string>(),
+            t0);
+
+        Assert.DoesNotContain(snap1.Agents, a => string.Equals(a.Name, "GitHub Copilot CLI", StringComparison.OrdinalIgnoreCase));
+        await guard.EvaluateDiscoveredAgentsAsync(snap1.Agents);
+        Assert.DoesNotContain(broadcaster.Events, e => e.Type == IpcMessageTypes.CliGuardApprovalRequested);
+        Assert.DoesNotContain(6492, controller.SuspendedPids);
+
+        // 2. Real user-launched interactive `gh copilot suggest` inside Terminal MUST still trigger GitHub Copilot CLI + AskUser.
+        var t1 = t0.AddSeconds(2);
+        controller.SetProcess(6510, "gh", 6500, t1, isProtected: false);
+        var snap2 = discovery.ReconcileSimulatedState(
+            Array.Empty<ActiveProxyRecord>(),
+            Array.Empty<ProjectWorkspace>(),
+            [
+                new(6500, "pwsh", "pwsh.exe", null, t0.AddMinutes(-5), wsDir, 4),
+                new(6510, "gh", "gh.exe copilot suggest \"list files\"", @"C:\Program Files\GitHub CLI\gh.exe", t1, wsDir, 6500)
+            ],
+            Array.Empty<AgentDiscoveryService.TcpConnectionSample>(),
+            new Dictionary<IPAddress, string>(),
+            t1);
+
+        var copilotCli = Assert.Single(snap2.Agents);
+        Assert.Equal("GitHub Copilot CLI", copilotCli.Name);
+        Assert.Equal("Agentic CLI", copilotCli.AgentArchetype);
+        await guard.EvaluateDiscoveredAgentsAsync(snap2.Agents);
+        Assert.Contains(6510, controller.SuspendedPids);
+        Assert.Contains(broadcaster.Events, e =>
+            e.Type == IpcMessageTypes.CliGuardApprovalRequested &&
+            e.Payload is CliApprovalPromptDto dto &&
+            dto.Pid == 6510 &&
+            dto.AgentName == "GitHub Copilot CLI");
+    }
 }

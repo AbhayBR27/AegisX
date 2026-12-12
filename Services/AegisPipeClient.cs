@@ -17,7 +17,7 @@ namespace AegisX.Services;
 public sealed class AegisPipeClient : IAsyncDisposable
 {
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(4);
-    private static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(25);
     private static readonly TimeSpan[] BackoffScheduleMs =
     [
         TimeSpan.FromMilliseconds(500),
@@ -81,8 +81,12 @@ public sealed class AegisPipeClient : IAsyncDisposable
 
     private ActiveConnection? _connection;
     private Task? _supervisorTask;
+    private CancellationTokenSource? _attemptCts;
+    private TaskCompletionSource<bool>? _reconnectAttemptCompletion;
     private string _endpoint = PipeEndpointHelper.DefaultEndpoint;
     private bool _desiredConnected = true;
+    private volatile bool _shuttingDown;
+    private int _reconnectRequested;
     private int _disposed;
 
     public AegisPipeClient(DaemonLifecycleService daemonLifecycle, string clientVersion = "1.4.2")
@@ -105,6 +109,7 @@ public sealed class AegisPipeClient : IAsyncDisposable
     public event Action<CliExecutionModeStateDto>? CliExecutionModeChanged;
     public event Action<CliApprovalPromptDto>? CliApprovalRequested;
     public event Action<CliApprovalResolvedEvent>? CliApprovalResolved;
+    public event Action<TrayMenuRequestedEvent>? TrayMenuRequested;
     public event Action<string>? NonFatalError;
 
     public bool IsConnected => Volatile.Read(ref _connection) is { IsActive: true };
@@ -117,6 +122,11 @@ public sealed class AegisPipeClient : IAsyncDisposable
         await _stateLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (_shuttingDown)
+            {
+                return;
+            }
+
             if (!string.IsNullOrWhiteSpace(endpoint))
             {
                 _endpoint = PipeEndpointHelper.NormalizeEndpoint(endpoint);
@@ -139,10 +149,16 @@ public sealed class AegisPipeClient : IAsyncDisposable
             return;
         }
 
+        CancellationTokenSource? oldAttemptCts = null;
+        TaskCompletionSource<bool>? pendingReconnect = null;
         await _stateLock.WaitAsync().ConfigureAwait(false);
         try
         {
             _desiredConnected = false;
+            oldAttemptCts = _attemptCts;
+            _attemptCts = null;
+            pendingReconnect = _reconnectAttemptCompletion;
+            _reconnectAttemptCompletion = null;
             await CloseActiveConnectionLocked("Pipe paused by user.").ConfigureAwait(false);
             NotifyConnectionState(false, "Pipe: Disconnected");
             ReleaseWakeSignal();
@@ -151,21 +167,41 @@ public sealed class AegisPipeClient : IAsyncDisposable
         {
             _stateLock.Release();
         }
+
+        CancelAttemptSafely(oldAttemptCts);
+        pendingReconnect?.TrySetResult(false);
     }
 
     public async Task ReconnectAsync(string? newEndpoint = null, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
+        CancellationTokenSource? oldAttemptCts = null;
+        TaskCompletionSource<bool>? prevCompletion = null;
+        TaskCompletionSource<bool> reconnectTcs;
+
         await _stateLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (_shuttingDown)
+            {
+                return;
+            }
+
             if (!string.IsNullOrWhiteSpace(newEndpoint))
             {
                 _endpoint = PipeEndpointHelper.NormalizeEndpoint(newEndpoint);
             }
 
             _desiredConnected = true;
+            Interlocked.Exchange(ref _reconnectRequested, 1);
+
+            oldAttemptCts = _attemptCts;
+            _attemptCts = null;
+            prevCompletion = _reconnectAttemptCompletion;
+            reconnectTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _reconnectAttemptCompletion = reconnectTcs;
+
             await CloseActiveConnectionLocked("Reconnecting to updated pipe endpoint.").ConfigureAwait(false);
             _supervisorTask ??= Task.Run(() => SuperviseConnectionLoopAsync(_disposeCts.Token), CancellationToken.None);
             ReleaseWakeSignal();
@@ -173,6 +209,19 @@ public sealed class AegisPipeClient : IAsyncDisposable
         finally
         {
             _stateLock.Release();
+        }
+
+        prevCompletion?.TrySetResult(false);
+        CancelAttemptSafely(oldAttemptCts);
+
+        try
+        {
+            using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(ct, _disposeCts.Token);
+            waitCts.CancelAfter(TimeSpan.FromSeconds(28));
+            await reconnectTcs.Task.WaitAsync(waitCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && !_disposeCts.IsCancellationRequested)
+        {
         }
     }
 
@@ -312,6 +361,71 @@ public sealed class AegisPipeClient : IAsyncDisposable
             DefaultRequestTimeout,
             ct);
 
+    public Task<TrayStateDto> GetTrayStateAsync(CancellationToken ct = default) =>
+        SendRequestAsync<EmptyPayload, TrayStateDto>(
+            IpcMessageTypes.TrayGetState,
+            new EmptyPayload(),
+            IpcMessageTypes.TrayState,
+            TimeSpan.FromSeconds(5),
+            ct);
+
+    public Task<TrayStateDto> SetTrayStartupAsync(bool enable, CancellationToken ct = default) =>
+        SendRequestAsync<TraySetStartupRequest, TrayStateDto>(
+            IpcMessageTypes.TraySetStartup,
+            new TraySetStartupRequest(enable),
+            IpcMessageTypes.TrayState,
+            TimeSpan.FromSeconds(5),
+            ct);
+
+    public Task<IpcAckResponse> ShutdownDaemonAsync(CancellationToken ct = default) =>
+        SendRequestAsync<EmptyPayload, IpcAckResponse>(
+            IpcMessageTypes.TrayShutdownDaemon,
+            new EmptyPayload(),
+            IpcMessageTypes.Ack,
+            TimeSpan.FromSeconds(5),
+            ct);
+
+    public Task<IpcAckResponse> SendDaemonShutdownAsync(CancellationToken ct = default) =>
+        SendRequestAsync<EmptyPayload, IpcAckResponse>(
+            IpcMessageTypes.DaemonShutdown,
+            new EmptyPayload(),
+            IpcMessageTypes.Ack,
+            TimeSpan.FromMilliseconds(450),
+            ct);
+
+    public async Task DisableForShutdownAsync()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        _shuttingDown = true;
+        _desiredConnected = false;
+        _daemonLifecycle.DisableAutoRestart();
+
+        CancellationTokenSource? oldAttemptCts = null;
+        TaskCompletionSource<bool>? pendingReconnect = null;
+        await _stateLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            oldAttemptCts = _attemptCts;
+            _attemptCts = null;
+            pendingReconnect = _reconnectAttemptCompletion;
+            _reconnectAttemptCompletion = null;
+            await CloseActiveConnectionLocked("Application shutting down.").ConfigureAwait(false);
+            ReleaseWakeSignal();
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+
+        CancelAttemptSafely(oldAttemptCts);
+        pendingReconnect?.TrySetResult(false);
+        try { await _disposeCts.CancelAsync().ConfigureAwait(false); } catch { }
+    }
+
     public async Task<TResponse> SendRequestAsync<TRequest, TResponse>(
         string requestType,
         TRequest payload,
@@ -403,15 +517,27 @@ public sealed class AegisPipeClient : IAsyncDisposable
     {
         int attempt = 0;
 
-        while (!ct.IsCancellationRequested)
+        while (!ct.IsCancellationRequested && !_shuttingDown)
         {
             bool enabled;
             string endpoint;
+            CancellationTokenSource attemptCts;
+            TaskCompletionSource<bool>? pendingReconnectTcs;
+
             await _stateLock.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                enabled = _desiredConnected;
+                enabled = _desiredConnected && !_shuttingDown;
                 endpoint = _endpoint;
+                if (Interlocked.Exchange(ref _reconnectRequested, 0) != 0)
+                {
+                    attempt = 0;
+                }
+
+                attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                _attemptCts?.Dispose();
+                _attemptCts = attemptCts;
+                pendingReconnectTcs = _reconnectAttemptCompletion;
             }
             finally
             {
@@ -420,6 +546,11 @@ public sealed class AegisPipeClient : IAsyncDisposable
 
             if (!enabled)
             {
+                pendingReconnectTcs?.TrySetResult(false);
+                if (_shuttingDown)
+                {
+                    break;
+                }
                 try
                 {
                     await _wakeSignal.WaitAsync(ct).ConfigureAwait(false);
@@ -432,33 +563,43 @@ public sealed class AegisPipeClient : IAsyncDisposable
                 continue;
             }
 
+            var attemptCt = attemptCts.Token;
+
             try
             {
                 string statusPrefix = attempt == 0 ? "Starting daemon..." : $"Reconnecting (attempt {attempt + 1})...";
                 NotifyConnectionState(false, statusPrefix);
 
-                var ensureResult = await _daemonLifecycle.EnsureDaemonRunningAsync(endpoint, allowSpawn: true, ct).ConfigureAwait(false);
+                var ensureResult = await _daemonLifecycle.EnsureDaemonRunningAsync(endpoint, allowSpawn: !_shuttingDown, attemptCt).ConfigureAwait(false);
+                if (_shuttingDown)
+                {
+                    CompleteReconnectWaiter(pendingReconnectTcs, success: false);
+                    break;
+                }
                 if (!ensureResult.IsReady)
                 {
                     attempt++;
                     var errText = ensureResult.Error ?? ensureResult.StatusMessage;
                     NotifyConnectionState(false, ensureResult.StatusMessage);
                     RaiseNonFatalError(errText);
-                    await DelayWithJitterAsync(attempt, ct).ConfigureAwait(false);
+                    CompleteReconnectWaiter(pendingReconnectTcs, success: false);
+                    await DelayWithJitterAsync(attempt, attemptCt).ConfigureAwait(false);
                     continue;
                 }
 
-                var conn = await ConnectAndSubscribeAsync(endpoint, ct).ConfigureAwait(false);
+                var conn = await ConnectAndSubscribeAsync(endpoint, attemptCt).ConfigureAwait(false);
                 if (conn is null)
                 {
                     attempt++;
                     NotifyConnectionState(false, "Daemon unreachable — retrying...");
-                    await DelayWithJitterAsync(attempt, ct).ConfigureAwait(false);
+                    CompleteReconnectWaiter(pendingReconnectTcs, success: false);
+                    await DelayWithJitterAsync(attempt, attemptCt).ConfigureAwait(false);
                     continue;
                 }
 
                 attempt = 0;
                 NotifyConnectionState(true, ensureResult.IsExternallyManaged ? "Pipe: Connected (External Daemon)" : "Pipe: Connected");
+                CompleteReconnectWaiter(pendingReconnectTcs, success: true);
 
                 // Hold here until the reader loop exits due to pipe drop, pause, or endpoint change.
                 if (conn.ReaderTask is not null)
@@ -479,7 +620,10 @@ public sealed class AegisPipeClient : IAsyncDisposable
                     _stateLock.Release();
                 }
 
-                if (_desiredConnected && !ct.IsCancellationRequested)
+                if (_desiredConnected &&
+                    !_shuttingDown &&
+                    Volatile.Read(ref _reconnectRequested) == 0 &&
+                    !ct.IsCancellationRequested)
                 {
                     NotifyConnectionState(false, "Pipe disconnected — recovering...");
                     await DelayWithJitterAsync(1, ct).ConfigureAwait(false);
@@ -487,7 +631,14 @@ public sealed class AegisPipeClient : IAsyncDisposable
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
+                CompleteReconnectWaiter(pendingReconnectTcs, success: false);
                 break;
+            }
+            catch (OperationCanceledException) when (attemptCt.IsCancellationRequested)
+            {
+                // Interrupted immediately by ReconnectAsync() or PauseAsync(); loop straight away.
+                CompleteReconnectWaiter(pendingReconnectTcs, success: false);
+                attempt = 0;
             }
             catch (Exception ex)
             {
@@ -495,8 +646,39 @@ public sealed class AegisPipeClient : IAsyncDisposable
                 AegisClientLogger.Error("AegisPipeClient", "Unexpected exception in pipe supervisor loop.", ex);
                 NotifyConnectionState(false, "Pipe error — retrying...");
                 RaiseNonFatalError($"Daemon IPC error: {ex.Message}");
+                CompleteReconnectWaiter(pendingReconnectTcs, success: false);
                 await DelayWithJitterAsync(attempt, ct).ConfigureAwait(false);
             }
+        }
+    }
+
+    private void CompleteReconnectWaiter(TaskCompletionSource<bool>? tcs, bool success)
+    {
+        if (tcs is null)
+        {
+            return;
+        }
+
+        tcs.TrySetResult(success);
+        if (ReferenceEquals(_reconnectAttemptCompletion, tcs))
+        {
+            Interlocked.CompareExchange(ref _reconnectAttemptCompletion, null, tcs);
+        }
+    }
+
+    private static void CancelAttemptSafely(CancellationTokenSource? cts)
+    {
+        if (cts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch
+        {
         }
     }
 
@@ -748,6 +930,14 @@ public sealed class AegisPipeClient : IAsyncDisposable
                     if (cliResolved is not null)
                     {
                         SafeInvoke(CliApprovalResolved, cliResolved, IpcMessageTypes.CliGuardApprovalResolved);
+                    }
+                    break;
+
+                case IpcMessageTypes.TrayMenuRequested:
+                    var trayReq = envelope.DeserializePayload<TrayMenuRequestedEvent>();
+                    if (trayReq is not null)
+                    {
+                        SafeInvoke(TrayMenuRequested, trayReq, IpcMessageTypes.TrayMenuRequested);
                     }
                     break;
 

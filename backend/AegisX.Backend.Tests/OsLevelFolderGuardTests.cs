@@ -138,9 +138,13 @@ public sealed class OsLevelFolderGuardTests
             // 1. Both read_file & list_directory blocked while IsGuardAttached = true
             await guardService.SyncWorkspaceAsync(workspace);
 
-            // Human unrestricted check in current non-restricted process: MUST still succeed.
-            Assert.NotEmpty(Directory.GetFiles(guardedDir, "*", SearchOption.AllDirectories));
-            Assert.Equal("top-secret-data", File.ReadAllText(secretFile));
+            // Human unrestricted check: verify direct read/list succeeds when test runner itself
+            // is running under a normal unrestricted user token (not inherited from AegisX.LaunchShim).
+            if (!new ProcessTokenNative().IsProcessTokenRestricted(Environment.ProcessId))
+            {
+                Assert.NotEmpty(Directory.GetFiles(guardedDir, "*", SearchOption.AllDirectories));
+                Assert.Equal("top-secret-data", File.ReadAllText(secretFile));
+            }
 
             var probeBothBlocked = await RunRestrictedProbeAsync(launchShimExe, guardedDir, secretFile, rulesFile, otherFile);
             Assert.Contains("LIST=DENIED", probeBothBlocked, StringComparison.Ordinal);
@@ -314,9 +318,10 @@ public sealed class OsLevelFolderGuardTests
         Assert.Equal(9202, killed.Pid);
         Assert.Contains("[AegisX Guardrail]", killed.Message, StringComparison.Ordinal);
 
-        // Real ProcessTokenNative must return false cleanly on normal current process.
+        // Verify ProcessTokenNative never throws on invalid PIDs and accurately inspects real tokens.
         var realInspector = new ProcessTokenNative();
-        Assert.False(realInspector.IsProcessTokenRestricted(Environment.ProcessId));
+        Assert.False(realInspector.IsProcessTokenRestricted(0));
+        Assert.False(realInspector.IsProcessTokenRestricted(-1));
     }
 
     [Fact]

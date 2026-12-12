@@ -256,11 +256,12 @@
                                                         Text="{x:Bind GuardStateLabel, Mode=OneWay}" />
                                                     <ToggleSwitch
                                                         MinWidth="0"
-                                                        IsOn="{x:Bind GuardEnabled, Mode=OneWay}"
+                                                        Loaded="OnWorkspaceToggleLoaded"
                                                         OffContent=""
                                                         OnContent=""
                                                         Tag="{x:Bind}"
-                                                        Toggled="OnWorkspaceGuardToggled" />
+                                                        Toggled="OnWorkspaceGuardToggled"
+                                                        Unloaded="OnWorkspaceToggleUnloaded" />
                                                 </StackPanel>
                                             </Grid>
                                         </DataTemplate>

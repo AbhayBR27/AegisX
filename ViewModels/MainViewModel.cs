@@ -83,6 +83,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly AegisPipeClient? _pipeClient;
     private readonly DaemonLifecycleService? _daemonLifecycle;
     private readonly WindowsNotificationService? _notificationService;
+    private readonly StartupRegistrationService? _startupService;
     private readonly SemaphoreSlim _mutationLock = new(1, 1);
 
     private NavSection _activeSection = NavSection.Dashboard;
@@ -101,6 +102,7 @@ public sealed class MainViewModel : ObservableObject
     private int _sessionBlockedDelta;
 
     private bool _pipeConnected;
+    private bool _pipeEnabled = true;
     private bool _isApplyingInternalPipeState;
     private string _connectionStatusText = "Pipe: Starting daemon...";
     private string _pipeEndpoint = PipeEndpointHelper.DefaultEndpoint;
@@ -109,6 +111,8 @@ public sealed class MainViewModel : ObservableObject
     private string _lastErrorMessage = string.Empty;
     private bool _hasError;
     private bool _isBusy;
+    private bool _runOnWindowsStartup;
+    private int _inFlightMutationCount;
     private int _disposed;
 
     private CancellationTokenSource? _telemetrySearchCts;
@@ -116,21 +120,25 @@ public sealed class MainViewModel : ObservableObject
     private DisplayProfile _selectedDisplayProfile = PolicyEngine.DisplayProfiles[0];
     private int _dpiScalePercent = 100;
     private double _currentRasterizationScale = 1.0;
-    private ElementTheme _appTheme = ElementTheme.Light;
+    private ElementTheme _appTheme = App.LoadThemePreference();
+    private bool _isTransparencyEnabled = App.LoadTransparencyPreference();
 
-    public MainViewModel() : this(null, null, null)
+    public MainViewModel() : this(null, null, null, null)
     {
     }
 
     public MainViewModel(
         AegisPipeClient? pipeClient,
         DaemonLifecycleService? daemonLifecycle,
-        WindowsNotificationService? notificationService = null)
+        WindowsNotificationService? notificationService = null,
+        StartupRegistrationService? startupService = null)
     {
         _pipeClient = pipeClient;
         _daemonLifecycle = daemonLifecycle;
         _notificationService = notificationService;
+        _startupService = startupService;
         _uiDispatcher = DispatcherQueue.GetForCurrentThread();
+        _runOnWindowsStartup = _startupService?.IsStartupEnabled() ?? false;
 
         _guardrailStore = new SecureGuardrailStore();
         try
@@ -398,16 +406,33 @@ public sealed class MainViewModel : ObservableObject
             ? $"Review Pending ({PendingApprovals.Count})"
             : "Review Pending Prompt";
 
+    /// <summary>
+    /// True only when an active, subscribed Named Pipe session is verified connected to AegisX.Daemon.
+    /// </summary>
     public bool PipeConnected
     {
         get => _pipeConnected;
-        set
+        private set
         {
             if (SetProperty(ref _pipeConnected, value))
             {
                 OnPropertyChanged(nameof(PipeStatusText));
                 OnPropertyChanged(nameof(GuardBannerText));
+            }
+        }
+    }
 
+    /// <summary>
+    /// User toggle controlling whether the console maintains the Named Pipe connection (ON vs Paused).
+    /// </summary>
+    public bool PipeEnabled
+    {
+        get => _pipeEnabled;
+        set
+        {
+            if (SetProperty(ref _pipeEnabled, value))
+            {
+                OnPropertyChanged(nameof(PipeStatusText));
                 if (!_isApplyingInternalPipeState && _pipeClient is not null)
                 {
                     _ = SetUserPipeEnabledAsync(value);
@@ -543,6 +568,46 @@ public sealed class MainViewModel : ObservableObject
         set => SetProperty(ref _appTheme, value);
     }
 
+    public bool IsTransparencyEnabled
+    {
+        get => _isTransparencyEnabled;
+        private set => SetProperty(ref _isTransparencyEnabled, value);
+    }
+
+    public void SetTransparencyEnabled(bool enabled)
+    {
+        IsTransparencyEnabled = enabled;
+        App.ApplyTransparency(enabled);
+    }
+
+    public bool RunOnWindowsStartup
+    {
+        get => _runOnWindowsStartup;
+        private set => SetProperty(ref _runOnWindowsStartup, value);
+    }
+
+    public void RefreshStartupState()
+    {
+        if (_startupService is null)
+        {
+            return;
+        }
+
+        RunOnWindowsStartup = _startupService.IsStartupEnabled();
+    }
+
+    public bool SetWindowsStartupEnabled(bool enable)
+    {
+        if (_startupService is null)
+        {
+            return false;
+        }
+
+        bool saved = _startupService.SetStartupEnabled(enable);
+        RunOnWindowsStartup = _startupService.IsStartupEnabled();
+        return saved;
+    }
+
     public DpiMetrics CurrentDpiMetrics => PolicyEngine.ComputeDpiMetrics(SelectedDisplayProfile, DpiScalePercent);
     public string LogicalCanvasText => $"{CurrentDpiMetrics.EffectiveLogicalWidth}×{CurrentDpiMetrics.EffectiveLogicalHeight}";
     public string ScaleFactorText => $"{CurrentDpiMetrics.ScaleRatio:F2}x";
@@ -578,6 +643,16 @@ public sealed class MainViewModel : ObservableObject
         }
 
         ClearError();
+        _isApplyingInternalPipeState = true;
+        try
+        {
+            PipeEnabled = true;
+        }
+        finally
+        {
+            _isApplyingInternalPipeState = false;
+        }
+
         try
         {
             var normalized = PipeEndpointHelper.NormalizeEndpoint(PipeEndpoint);
@@ -733,10 +808,13 @@ public sealed class MainViewModel : ObservableObject
     {
         return RunGuardedAsync<(bool Ok, string? Error)>(async () =>
         {
+            var targetWs = Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspace.Id, StringComparison.OrdinalIgnoreCase))
+                ?? workspace;
+
             if (_pipeClient is { IsConnected: true })
             {
                 var resp = await _pipeClient.SetWorkspaceGuardAttachedAsync(
-                    new WorkspaceSetGuardAttachedRequest(workspace.Id, attached)).ConfigureAwait(true);
+                    new WorkspaceSetGuardAttachedRequest(targetWs.Id, attached)).ConfigureAwait(true);
 
                 if (!resp.Ok)
                 {
@@ -745,19 +823,24 @@ public sealed class MainViewModel : ObservableObject
 
                 if (resp.Workspace is not null)
                 {
-                    ApplyPersistedWorkspaceGuardrails(workspace, FromDto(resp.Workspace));
+                    ApplyPersistedWorkspaceGuardrails(targetWs, FromDto(resp.Workspace));
                 }
                 else
                 {
-                    workspace.IsGuardAttached = attached;
+                    targetWs.IsGuardAttached = attached;
                 }
             }
             else
             {
-                workspace.IsGuardAttached = attached;
+                targetWs.IsGuardAttached = attached;
             }
 
-            SaveWorkspaceLocal(workspace);
+            if (!ReferenceEquals(targetWs, workspace))
+            {
+                workspace.IsGuardAttached = targetWs.IsGuardAttached;
+            }
+
+            SaveWorkspaceLocal(targetWs);
             OnPropertyChanged(nameof(SelectedWorkspaceGuardAttached));
             OnPropertyChanged(nameof(SelectedWorkspaceGuardDetached));
             OnPropertyChanged(nameof(SelectedWorkspaceGuardLabel));
@@ -1700,7 +1783,13 @@ public sealed class MainViewModel : ObservableObject
             if (enabled)
             {
                 ClearError();
-                await _pipeClient.ReconnectAsync(PipeEndpoint).ConfigureAwait(false);
+                var normalized = PipeEndpointHelper.NormalizeEndpoint(PipeEndpoint);
+                if (!string.Equals(PipeEndpoint, normalized, StringComparison.Ordinal))
+                {
+                    PostToUi(() => PipeEndpoint = normalized);
+                }
+
+                await _pipeClient.ReconnectAsync(normalized).ConfigureAwait(false);
             }
             else
             {
@@ -1710,6 +1799,7 @@ public sealed class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             AegisClientLogger.Warn("MainViewModel", "Error toggling Named Pipe connection state.", ex);
+            PostToUi(() => PipeConnected = _pipeClient.IsConnected);
             ReportNonFatalError($"Failed changing pipe state: {ex.Message}");
         }
     }
@@ -1727,6 +1817,7 @@ public sealed class MainViewModel : ObservableObject
 
                 if (connected)
                 {
+                    ClearError();
                     if (_daemonLifecycle is not null)
                     {
                         DaemonOwnershipText = _daemonLifecycle.IsExternallyManaged
@@ -1744,7 +1835,7 @@ public sealed class MainViewModel : ObservableObject
                 }
                 else
                 {
-                    DaemonOwnershipText = "Offline / Reconnecting";
+                    DaemonOwnershipText = PipeEnabled ? "Offline / Reconnecting" : "Paused by user";
                 }
             }
             finally
@@ -2877,21 +2968,9 @@ public sealed class MainViewModel : ObservableObject
 
     private async Task<TResult> RunGuardedAsync<TResult>(Func<Task<TResult>> action, string operationName)
     {
-        if (!await _mutationLock.WaitAsync(0).ConfigureAwait(true))
-        {
-            if (typeof(TResult) == typeof((bool, string?)))
-            {
-                object busyTuple = (false, $"Another operation is already in progress while trying to {operationName}.");
-                return (TResult)busyTuple;
-            }
-            if (typeof(TResult) == typeof((bool, AgentConfig?, string?)))
-            {
-                object busyTuple = (false, (AgentConfig?)null, $"Another operation is already in progress while trying to {operationName}.");
-                return (TResult)busyTuple;
-            }
-        }
-
+        Interlocked.Increment(ref _inFlightMutationCount);
         IsBusy = true;
+        await _mutationLock.WaitAsync().ConfigureAwait(true);
         try
         {
             var result = await action().ConfigureAwait(true);
@@ -2932,8 +3011,11 @@ public sealed class MainViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
             try { _mutationLock.Release(); } catch { }
+            if (Interlocked.Decrement(ref _inFlightMutationCount) <= 0)
+            {
+                IsBusy = false;
+            }
         }
     }
 

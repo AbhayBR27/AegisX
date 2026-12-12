@@ -8,13 +8,28 @@ using AegisX.Daemon.Services;
 using AegisX.Daemon.Workers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using System.Runtime.InteropServices; // Needed to connect a console window when using --console-log
 
 namespace AegisX.Daemon;
 
 public static class Program
 {
+    private const int AttachParentProcess = -1;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AttachConsole(int dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AllocConsole();
+
     public static async Task Main(string[] args)
     {
+        bool enableConsoleLog = args.Any(a => string.Equals(a, "--console-log", StringComparison.OrdinalIgnoreCase));
+        if (enableConsoleLog && !AttachConsole(AttachParentProcess))
+        {
+            AllocConsole();
+        }
+
         SqliteConnectionFactory.EnsureSqliteInitialized();
 
         using var instanceMutex = new UserSingleInstanceMutex();
@@ -27,7 +42,6 @@ public static class Program
         var builder = Host.CreateApplicationBuilder(args);
 
         builder.Configuration.AddAegisEnvironmentOverrides();
-        bool enableConsoleLog = args.Any(a => string.Equals(a, "--console-log", StringComparison.OrdinalIgnoreCase));
         builder.ConfigureAegisSerilog(enableConsoleLog);
 
         builder.Services.AddWindowsService(options =>
@@ -57,6 +71,8 @@ public static class Program
         builder.Services.AddSingleton<IProcessTokenInspector, ProcessTokenNative>();
         builder.Services.AddSingleton<IProcessExecutionController, ProcessControlNative>();
         builder.Services.AddSingleton<ICliExecutionGuardService, CliExecutionGuardService>();
+        builder.Services.AddSingleton<StartupRegistrationService>();
+        builder.Services.AddSingleton<DesktopAppLauncher>();
 
         // Named Pipe IPC Broadcaster & Router
         builder.Services.AddSingleton<IpcEventBroadcaster>();
@@ -77,13 +93,7 @@ public static class Program
 
         await host.Services.GetRequiredService<SchemaBootstrapper>().EnsureInitializedAsync().ConfigureAwait(false);
         host.Services.GetRequiredService<IWorkspaceGuardrailStore>().WarmUp();
-        var ruleSnapshot = host.Services.GetRequiredService<IRuleSnapshotCache>().ReloadFromStore();
-        await host.Services.GetRequiredService<IWorkspaceOsGuard>()
-            .SyncAllWorkspacesAsync(ruleSnapshot.Workspaces)
-            .ConfigureAwait(false);
-        await host.Services.GetRequiredService<IAgentShimService>()
-            .EnsureShimsSynchronizedAsync()
-            .ConfigureAwait(false);
+        host.Services.GetRequiredService<IRuleSnapshotCache>().ReloadFromStore();
         await host.Services.GetRequiredService<ICliExecutionGuardService>().InitializeAsync().ConfigureAwait(false);
 
         await host.RunAsync().ConfigureAwait(false);

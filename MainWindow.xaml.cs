@@ -13,15 +13,19 @@ using Microsoft.UI.Xaml.Navigation;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using Windows.System;
 using Windows.UI;
 using Windows.UI.Core;
+using WinRT.Interop;
 
 namespace AegisX;
 
 public sealed partial class MainWindow : Window
 {
     private readonly PointerEventHandler _globalPointerPressedHandler;
+    private NavSection _initialNavSection = NavSection.Dashboard;
+    private bool _isFrameLoaded;
 
     public MainViewModel ViewModel { get; }
 
@@ -34,19 +38,24 @@ public sealed partial class MainWindow : Window
         RootGrid.AddHandler(UIElement.PointerPressedEvent, _globalPointerPressedHandler, handledEventsToo: true);
         RootGrid.PreviewKeyDown += OnGlobalPreviewKeyDown;
         ContentFrame.Navigated += OnContentFrameNavigated;
+        AppWindow.Closing += OnAppWindowClosing;
+        Activated += OnWindowActivated;
         Closed += (_, _) =>
         {
             RootGrid.RemoveHandler(UIElement.PointerPressedEvent, _globalPointerPressedHandler);
             RootGrid.PreviewKeyDown -= OnGlobalPreviewKeyDown;
             ContentFrame.Navigated -= OnContentFrameNavigated;
+            AppWindow.Closing -= OnAppWindowClosing;
+            Activated -= OnWindowActivated;
         };
 
         RootGrid.RequestedTheme = ViewModel.AppTheme;
         RootGrid.ActualThemeChanged += (_, _) =>
         {
             ConfigureWindowIcon();
-        ConfigureCustomTitleBar();
+            ConfigureCustomTitleBar();
             UpdateNavHighlight(ViewModel.ActiveSection);
+            App.RefreshTrayMenuTheme();
         };
 
         ConfigureWindowIcon();
@@ -54,8 +63,14 @@ public sealed partial class MainWindow : Window
 
         ContentFrame.Loaded += (_, _) =>
         {
+            if (_isFrameLoaded)
+            {
+                return;
+            }
+
+            _isFrameLoaded = true;
             DpiScalingHelper.ConfigureHighDpiWindow(this, 1360, 860);
-            NavigateTo(NavSection.Dashboard);
+            NavigateTo(_initialNavSection);
         };
 
         RootGrid.Loaded += (_, _) =>
@@ -71,14 +86,69 @@ public sealed partial class MainWindow : Window
     public void ApplyTheme(ElementTheme theme)
     {
         ViewModel.AppTheme = theme;
+        App.SaveThemePreference(theme);
         RootGrid.RequestedTheme = theme;
+        App.RefreshTrayMenuTheme();
         ConfigureWindowIcon();
         ConfigureCustomTitleBar();
         UpdateNavHighlight(ViewModel.ActiveSection);
     }
 
+    public void RefreshTransparencyVisuals()
+    {
+        ConfigureCustomTitleBar();
+        UpdateNavHighlight(ViewModel.ActiveSection);
+    }
+
+    public void BringToForeground()
+    {
+        try
+        {
+            if (AppWindow.Presenter is OverlappedPresenter overlapped &&
+                overlapped.State == OverlappedPresenterState.Minimized)
+            {
+                overlapped.Restore();
+            }
+
+            AppWindow.Show();
+            Activate();
+            var hwnd = WindowNative.GetWindowHandle(this);
+            if (hwnd != nint.Zero)
+            {
+                _ = SetForegroundWindow(hwnd);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (!App.IsShuttingDown)
+        {
+            args.Cancel = true;
+            sender.Hide();
+        }
+    }
+
+    private void OnWindowActivated(object sender, Microsoft.UI.Xaml.WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState != WindowActivationState.Deactivated)
+        {
+            ViewModel.RefreshStartupState();
+        }
+    }
+
     public void NavigateTo(NavSection section)
     {
+        if (!_isFrameLoaded)
+        {
+            _initialNavSection = section;
+            ViewModel.ActiveSection = section;
+            UpdateNavHighlight(section);
+            return;
+        }
         Type target = section switch
         {
             NavSection.Dashboard => typeof(DashboardPage),
@@ -239,8 +309,8 @@ public sealed partial class MainWindow : Window
                 isDark ? Color.FromArgb(255, 45, 54, 47) : Color.FromArgb(255, 228, 234, 224));
 
             var titleBar = AppWindow.TitleBar;
-            titleBar.BackgroundColor = surfaceColor;
-            titleBar.InactiveBackgroundColor = surfaceColor;
+            titleBar.BackgroundColor = App.IsTransparencyEnabled ? Colors.Transparent : surfaceColor;
+            titleBar.InactiveBackgroundColor = App.IsTransparencyEnabled ? Colors.Transparent : surfaceColor;
             titleBar.ButtonBackgroundColor = Colors.Transparent;
             titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
             titleBar.ButtonForegroundColor = textColor;
@@ -315,4 +385,8 @@ public sealed partial class MainWindow : Window
         StyleNav(NavProjectsBtn, NavProjectsIcon, NavProjectsText, active == NavSection.ProjectsRules);
         StyleNav(NavSettingsBtn, NavSettingsIcon, NavSettingsText, active == NavSection.Settings);
     }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(nint hWnd);
 }
