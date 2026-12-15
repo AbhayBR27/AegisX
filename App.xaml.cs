@@ -154,6 +154,8 @@ public partial class App : Application
             try
             {
                 var pipeSecurity = new PipeSecurity();
+                var networkSid = new SecurityIdentifier(WellKnownSidType.NetworkSid, null);
+                pipeSecurity.AddAccessRule(new PipeAccessRule(networkSid, PipeAccessRights.FullControl, AccessControlType.Deny));
                 var userSid = WindowsIdentity.GetCurrent().User;
                 if (userSid is not null)
                 {
@@ -171,8 +173,7 @@ public partial class App : Application
                     pipeSecurity);
 
                 await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
-                using var reader = new StreamReader(server, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: false);
-                string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                string? line = await ReadBoundedActivationLineAsync(server, maxBytes: 64 * 1024, ct).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(line) && !_isShuttingDown)
                 {
                     using var doc = JsonDocument.Parse(line);
@@ -209,6 +210,52 @@ public partial class App : Application
                     try { await server.DisposeAsync().ConfigureAwait(false); } catch { }
                 }
             }
+        }
+    }
+
+    private static async Task<string?> ReadBoundedActivationLineAsync(PipeStream stream, int maxBytes, CancellationToken ct)
+    {
+        byte[] chunk = System.Buffers.ArrayPool<byte>.Shared.Rent(4096);
+        try
+        {
+            using var ms = new MemoryStream(capacity: 512);
+            while (true)
+            {
+                int read = await stream.ReadAsync(chunk.AsMemory(0, chunk.Length), ct).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                int newlineIndex = Array.IndexOf(chunk, (byte)'\n', 0, read);
+                int toCopy = newlineIndex >= 0 ? newlineIndex : read;
+                if (ms.Length + toCopy > maxBytes)
+                {
+                    AegisClientLogger.Warn("AppLifecycle", $"Dropped oversized activation pipe payload exceeding {maxBytes} bytes.");
+                    return null;
+                }
+
+                if (toCopy > 0)
+                {
+                    ms.Write(chunk, 0, toCopy);
+                }
+
+                if (newlineIndex >= 0)
+                {
+                    break;
+                }
+            }
+
+            if (ms.Length == 0)
+            {
+                return null;
+            }
+
+            return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length).TrimEnd('\r').TrimStart('\uFEFF');
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(chunk);
         }
     }
 

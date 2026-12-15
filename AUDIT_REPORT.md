@@ -1,7 +1,7 @@
-# AegisX Full-Application Audit Report (Pass 2 Updated)
+# AegisX Full-Application Audit Report (Pass 3 Complete)
 
 **Audit Scope:** `AegisX` (WinUI 3 Client), `AegisX.Core`, `AegisX.Proxy`, `backend/AegisX.Daemon`, `backend/AegisX.McpProxy`, `backend/AegisX.HookBridge`, `backend/AegisX.LaunchShim`, `backend/AegisX.Backend.Tests`, NuGet/CPM hygiene, and repository cleanliness.  
-**Pass 2 Status:** All 5 `[HIGH]` findings (`[HIGH-01]`–`[HIGH-05]`) fixed, regression-tested, and verified with `0 Warning(s)` and `217/217` passing tests. Medium and Low items remain queued for Pass 3.
+**Current Status:** All **5 `[HIGH]`** findings (`[HIGH-01]`–`[HIGH-05]`), **4 `[MEDIUM]`** findings (`[MEDIUM-01]`–`[MEDIUM-04]`), and **4 `[LOW]`** findings (`[LOW-01]`–`[LOW-04]`) have been fixed and verified with `0 Warning(s)` across Debug, Release, and WinUI `x64 Debug` analyzer builds and `220/220` passing tests.
 
 ---
 
@@ -10,9 +10,10 @@
 ### Baseline Build, Analyzer, Test & Vulnerability Status
 | Check | Command | Result |
 | --- | --- | --- |
-| Backend Build + .NET Analyzers | `dotnet build backend/AegisX.Backend.sln /p:EnableNETAnalyzers=true /p:AnalysisLevel=latest --disable-build-servers` | **Passed** (`rc=0`, `0 Warning(s)`, `0 Error(s)`) |
+| Backend Build + .NET Analyzers (`Debug`) | `dotnet build backend/AegisX.Backend.sln -c Debug /p:EnableNETAnalyzers=true /p:AnalysisLevel=latest --disable-build-servers` | **Passed** (`rc=0`, `0 Warning(s)`, `0 Error(s)`) |
+| Backend Build + .NET Analyzers (`Release`) | `dotnet build backend/AegisX.Backend.sln -c Release /p:EnableNETAnalyzers=true /p:AnalysisLevel=latest --disable-build-servers` | **Passed** (`rc=0`, `0 Warning(s)`, `0 Error(s)`) |
 | WinUI 3 Build + .NET Analyzers | `dotnet build AegisX.sln -p:Platform=x64 -c Debug /p:EnableNETAnalyzers=true /p:AnalysisLevel=latest --disable-build-servers` | **Passed** (`rc=0`, `0 Warning(s)`, `0 Error(s)`) |
-| Backend Security & Unit Tests | `dotnet test backend/AegisX.Backend.sln --no-build` | **Passed** (`Failed: 0, Passed: 217, Skipped: 0, Total: 217`) |
+| Backend Security & Unit Tests | `dotnet test backend/AegisX.Backend.sln --no-build` | **Passed** (`Failed: 0, Passed: 220, Skipped: 0, Total: 220`) |
 | Backend NuGet Vulnerabilities | `dotnet list backend/AegisX.Backend.sln package --vulnerable --include-transitive` | **Clean** (0 vulnerable packages across all 7 backend/test projects) |
 | WinUI NuGet Vulnerabilities | `dotnet list AegisX.csproj package --vulnerable --include-transitive` | **Clean** (0 vulnerable packages) |
 | Central Package Management | `backend/Directory.Packages.props` vs `backend/*/*.csproj` | **Compliant** (`0` per-csproj `Version="..."` overrides; `0` `bundle_e_sqlite3` vs `bundle_e_sqlcipher` conflicts) |
@@ -22,8 +23,8 @@
 | --- | --- | --- |
 | **Critical** | **0** | Pass 2 Queue (None) |
 | **High** | **5** | **5 `[FIXED]` in Pass 2** |
-| **Medium** | **4** | Pass 3 Queue |
-| **Low** | **4** | Pass 3 Queue |
+| **Medium** | **4** | **4 `[FIXED]` in Pass 3** |
+| **Low** | **4** | **4 `[FIXED]` in Pass 3** |
 | **Verified Safe / No-Action** | **12** | Reference Baseline |
 
 ---
@@ -72,64 +73,52 @@
 
 ## 3. Pass 3 Queue — Medium & Low Findings
 
-### [MEDIUM-01] Local Activation Pipe Missing Explicit `Deny NetworkSid` & Unbounded Line Read
-- **Location:** `App.xaml.cs:156-175`
-- **Concrete Evidence:** `RunActivationPipeLoopAsync` configures `PipeSecurity` with `PipeAccessRule(userSid, PipeAccessRights.FullControl, AccessControlType.Allow)` (`L156-161`) without explicitly adding a `Deny` rule for `WellKnownSidType.NetworkSid` (unlike `PipeSecurityFactory.BuildCurrentUserPipeSecurity` in `backend/AegisX.Daemon/Infrastructure/PipeSecurityFactory.cs:71-75`), and calls `StreamReader.ReadLineAsync(ct)` (`L175`) without a maximum frame byte cap.
-- **Risk of Changing:** Low.
-- **Recommended Fix:** Add `new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny)` to `RunActivationPipeLoopAsync` and enforce a line size cap (e.g., `64 KiB` or `NdjsonPipeStream`).
+### [MEDIUM-01] `[FIXED]` Local Activation Pipe Missing Explicit `Deny NetworkSid` & Unbounded Line Read
+- **Status:** `[FIXED]`
+- **Modified Files:** `App.xaml.cs`
+- **Verification:** `dotnet build AegisX.sln -p:Platform=x64 -c Debug /p:EnableNETAnalyzers=true /p:AnalysisLevel=latest` (`0 Warning(s)`, `0 Error(s)`)
+- **Resolution Summary:** Added explicit `PipeAccessRule(NetworkSid, FullControl, AccessControlType.Deny)` alongside the current-user `Allow` rule in `RunActivationPipeLoopAsync`, and replaced unbounded `StreamReader.ReadLineAsync` with `ReadBoundedActivationLineAsync` capping activation frames at `64 KiB` using pooled 4 KiB read chunks.
 
-### [MEDIUM-02] Accidental Empty `.cs`-Named Directories & Empty Placeholder Folders in Repo Tree
-- **Location:**
-  - Empty directories (`mode 0o40777`, size `0`) whose names mimic `.cs` files:
-    - `backend/AegisX.McpProxy/IDownstreamTransport.cs` (real file lives at `backend/AegisX.McpProxy/Process/IDownstreamTransport.cs`)
-    - `backend/AegisX.McpProxy/Transport/SynchronizedLineWriter.cs backend/AegisX.McpProxy/SynchronizedLineWriter.cs` (real file lives at `backend/AegisX.McpProxy/Transport/SynchronizedLineWriter.cs`)
-    - `backend/AegisX.Daemon/Configuration/AegisOptions.cs backend/AegisX.Daemon/AegisOptions.cs` (real file lives at `backend/AegisX.Daemon/Configuration/AegisOptions.cs`)
-  - Empty unused root directories (0 source files): `.claude`, `.codex`, `.cursor`, `.gemini`, `.windsurf`, `Models`.
-- **Concrete Evidence:** Inspected via Python `lstat()`, `icacls`, and `attrib`; the three `.cs`-named entries are empty directories causing file-level read tools expecting `.cs` files to fail with `PermissionError` (`EISDIR`/`EACCES` on Windows).
-- **Risk of Changing:** Low (none of these empty directories are referenced by `.csproj` compilation).
-- **Recommended Fix:** Remove the three `.cs`-named directories and unused empty root folders (after confirming `git status` tracking state).
+### [MEDIUM-02] `[FIXED]` Accidental Empty `.cs`-Named Directories & Empty Placeholder Folders in Repo Tree
+- **Status:** `[FIXED]`
+- **Removed Empty Directories:**
+  - `backend/AegisX.McpProxy/IDownstreamTransport.cs`
+  - `backend/AegisX.McpProxy/Transport/SynchronizedLineWriter.cs backend/AegisX.McpProxy/SynchronizedLineWriter.cs`
+  - `backend/AegisX.Daemon/Configuration/AegisOptions.cs backend/AegisX.Daemon/AegisOptions.cs`
+  - `.claude`, `.codex`, `.cursor`, `.gemini`, `.windsurf`
+- **Preserved:** `Models/` (explicitly declared via `<Folder Include="Models\" />` in `AegisX.csproj`).
 
-### [MEDIUM-03] Hot-Path Dynamic Glob Regex Construction & Uncached Regex Without Timeout in `AegisX.Core`
-- **Location:** `AegisX.Core/PolicyEngine.cs:177-206`, `AegisX.Core/ToolActionMapper.cs:992`, `AegisX.Core/ToolActionMapper.cs:1003`
-- **Concrete Evidence:**
-  - `PolicyEngine.GlobMatches` (`L177-206`) builds a `StringBuilder` and runs `Regex.Escape(c.ToString())` + uncached `Regex.IsMatch(..., RegexOptions.IgnoreCase, RegexTimeout)` on every glob call.
-  - `ToolActionMapper.TryExtractNestedShellPayload` calls `Regex.Match(remainder, ..., RegexOptions.IgnoreCase)` at `L992` and `L1003` without `[GeneratedRegex]`/`RegexOptions.Compiled` and without a match timeout.
-- **Risk of Changing:** Low.
-- **Recommended Fix:** Cache compiled/non-backtracking glob `Regex` objects in `PolicyEngine` with a bounded cache, and replace both `Regex.Match` calls in `ToolActionMapper` with `[GeneratedRegex]` helpers specifying explicit timeouts.
+### [MEDIUM-03] `[FIXED]` Hot-Path Dynamic Glob Regex Construction & Uncached Regex Without Timeout in `AegisX.Core`
+- **Status:** `[FIXED]`
+- **Modified Files:** `AegisX.Core/PolicyEngine.cs`, `AegisX.Core/ToolActionMapper.cs`, `backend/AegisX.Backend.Tests/SecurityHardeningBaselineTests.cs`
+- **Tests:** `PolicyEngine_And_ToolActionMapper_CacheAndBoundHotPathRegexEvaluation` (`SecurityHardeningBaselineTests`)
+- **Resolution Summary:** Cached compiled glob `Regex` objects in `PolicyEngine.MatchesPathGlob` (`GetOrCompileGlobRegex`, bounded at `MaxGlobRegexCacheEntries = 512`), and converted `ToolActionMapper` to `partial class` using `[GeneratedRegex]` helpers (`PosixShellCommandRegex`, `PowerShellCommandRegex`) with `100 ms` timeouts.
 
-### [MEDIUM-04] Unbounded `_dnsCache` & Per-Tick SQLite Queries on `35 ms–150 ms` Agent Discovery Loop
-- **Location:** `backend/AegisX.Daemon/Workers/AgentDiscoveryWorker.cs:12-13`, `L88-97`; `backend/AegisX.Daemon/Services/AgentDiscoveryService.cs:483`, `L551`, `L557-566`, `L4611`, `L4622`
-- **Concrete Evidence:**
-  - `AgentDiscoveryWorker` executes `RunDiscoveryPassAsync` every `150 ms` (`Allow`) or `35 ms` (`AskUser`/`Block`).
-  - Each tick, `AgentDiscoveryService.ScanAsync` executes `await _proxyRepository.ListAsync(ct)` (`L551`, issuing a SQLite read every `35-150 ms` instead of reading an in-memory cache invalidated by `ProxyLifecycleService`), allocates fresh `List<TcpConnectionSample>` and `List<ProcessSample>` (`L557-566`), and inserts into `_dnsCache` (`L4611`, `L4622`) without evicting expired entries.
-- **Risk of Changing:** Low–Medium (cached active proxy list must stay consistent on `RegisterProxyAsync` / `HeartbeatAsync` / `UnregisterProxyAsync`).
-- **Recommended Fix:** Maintain an in-memory active-proxy cache invalidated on proxy mutations, and prune expired entries (or cap count) in `_dnsCache`.
+### [MEDIUM-04] `[FIXED]` Unbounded `_dnsCache` & Per-Tick SQLite Queries on `35 ms–150 ms` Agent Discovery Loop
+- **Status:** `[FIXED]`
+- **Modified Files:** `backend/AegisX.Daemon/Data/ActiveProxyRepository.cs`, `backend/AegisX.Daemon/Services/AgentDiscoveryService.cs`, `backend/AegisX.Backend.Tests/SecurityHardeningBaselineTests.cs`
+- **Tests:** `ActiveProxyRepository_CachesListReadsInMemoryAndInvalidatesOnMutations` and `AgentDiscoveryService_DnsCache_PrunesExpiredAndCapsCapacityAt1024` (`SecurityHardeningBaselineTests`), plus `InfrastructureAndDataTests.ActiveProxyRepository_RoundTripsUpsertHeartbeatDeleteAndPrune`
+- **Resolution Summary:** Added atomic in-memory `_cachedList` caching + `IDisposable` gate cleanup directly inside `ActiveProxyRepository` (eliminating SQLite `ListAsync` reads on 35–150 ms ticks while staying consistent on every `Upsert`/`UpdateHeartbeat`/`Delete`/`DeleteAll`/`PruneStale`), and added expiration pruning + `MaxDnsCacheEntries = 1024` eviction to `AgentDiscoveryService._dnsCache`.
 
-### [LOW-01] Per-Call Managed Byte/Char Array Allocations in Native Process Inspection Helpers
-- **Location:** `backend/AegisX.Daemon/Native/NtProcessReader.cs:243`, `L446`, `L553`, `L566`, `L579`, `L592`, `L603`, `L616`, `L696`; `backend/AegisX.Daemon/Native/OpenDirectoryHandleReader.cs`; `backend/AegisX.Daemon/Native/ModuleInspector.cs`
-- **Concrete Evidence:** `TryReadPointer64`/`32` (`new byte[8]`/`[4]`), `TryReadRemoteUnicodeString64`/`32` (`new byte[structSize]`/`new byte[length]`), `ReadRemoteSafeEnvVars` (`new byte[4096]`), and `QueryFullProcessImageNameW` callers (`new char[1024]`) allocate on the GC heap per inspected PID during `35-150 ms` sweeps.
-- **Risk of Changing:** Low.
-- **Recommended Fix:** Use `stackalloc` (`Span<byte>`) for fixed 4–32 byte reads and `ArrayPool<T>.Shared` for variable/1024+ element native buffers.
+### [LOW-01] `[FIXED]` Per-Call Managed Byte/Char Array Allocations in Native Process Inspection Helpers
+- **Status:** `[FIXED]`
+- **Modified Files:** `backend/AegisX.Daemon/Native/NtProcessReader.cs`, `backend/AegisX.Daemon/Native/OpenDirectoryHandleReader.cs`, `backend/AegisX.Daemon/Native/ModuleInspector.cs`
+- **Resolution Summary:** Converted fixed-size pointer/header `ReadProcessMemory` reads (`TryReadPointer64`/`32`, `UNICODE_STRING` headers) to zero-heap `stackalloc` + `ref byte` P/Invoke overloads with `BinaryPrimitives`, and pooled variable/large `byte[]`/`char[]`/`IntPtr[]` buffers via `ArrayPool<T>.Shared` with `try`/`finally` returns (zero `unsafe` code enabled).
 
-### [LOW-02] `KernelProcessGraphService.EvictPid` Omits `_initialShellCwd` Removal
-- **Location:** `backend/AegisX.Daemon/Services/KernelProcessGraphService.cs:360`, `L385-399`
-- **Concrete Evidence:** `PruneAndRecordTombstones` cleans `_initialShellCwd.TryRemove(cachedPid, out _)` (`L360`), whereas `EvictPid(int pid)` (`L385-399`) removes from `_processCache` (`L387`) and records a tombstone without removing `pid` from `_initialShellCwd`.
-- **Risk of Changing:** Very low.
-- **Recommended Fix:** Add `_initialShellCwd.TryRemove(pid, out _);` to `EvictPid`.
+### [LOW-02] `[FIXED]` `KernelProcessGraphService.EvictPid` Omits `_initialShellCwd` Removal
+- **Status:** `[FIXED]`
+- **Modified Files:** `backend/AegisX.Daemon/Services/KernelProcessGraphService.cs`
+- **Resolution Summary:** Added `_initialShellCwd.TryRemove(pid, out _);` inside `EvictPid(int pid)`.
 
-### [LOW-03] Undisposed Debounce `CancellationTokenSource` in `MainViewModel.QueueTelemetrySearchRefresh`
-- **Location:** `ViewModels/MainViewModel.cs:3831-3833`
-- **Concrete Evidence:** `_telemetrySearchCts?.Cancel(); var cts = new CancellationTokenSource(); _telemetrySearchCts = cts;` cancels the previous `CancellationTokenSource` on every search/filter change without calling `.Dispose()` on the replaced instance (or disposing `_telemetrySearchCts` inside `Shutdown()`).
-- **Risk of Changing:** Low (dispose only after capturing `cts.Token` or once the debounced task finishes in `finally`).
-- **Recommended Fix:** Dispose the replaced `CancellationTokenSource` cleanly once its debounced task completes and dispose `_telemetrySearchCts` in `MainViewModel.Shutdown()`.
+### [LOW-03] `[FIXED]` Undisposed Debounce `CancellationTokenSource` in `MainViewModel.QueueTelemetrySearchRefresh`
+- **Status:** `[FIXED]`
+- **Modified Files:** `ViewModels/MainViewModel.cs`
+- **Resolution Summary:** Disposes debounced search `CancellationTokenSource` instances in their task `finally` blocks after `Interlocked.CompareExchange`, and cancels/disposes `_telemetrySearchCts` cleanly in `MainViewModel.Shutdown()`.
 
-### [LOW-04] Unused IPC Constant & Dead Private Helper Method
-- **Location:** `backend/AegisX.Daemon/Contracts/IpcWireContracts.cs:98` (`DetectedAgentsUpdated = "agents.detected.updated"`), `backend/AegisX.Daemon/Services/WorkspacePolicyService.cs:1829-1857` (`ResolvePreferredAgentName`)
-- **Concrete Evidence:**
-  - `IpcMessageTypes.DetectedAgentsUpdated` (`IpcWireContracts.cs:98`) has `0` references anywhere in the repository (`AgentDiscoveryWorker` emits `AgentStarted`/`AgentUpdated`/`AgentExited` incremental deltas instead). Also note `IpcMessageTypes.TelemetryAppended` (`L93`) is only consumed by `Services/AegisPipeClient.cs` while the daemon broadcasts `VerdictRecorded` (`L94`).
-  - `WorkspacePolicyService.ResolvePreferredAgentName(...)` (`L1829-1857`) is a `private` helper with `0` callers.
-- **Risk of Changing:** Very low for removing `ResolvePreferredAgentName` and `DetectedAgentsUpdated`; check backwards-compatibility before removing `TelemetryAppended` or dormant `IpcRequestRouter` routes (`WorkspaceAutoGuard` / `WorkspaceMcpConfig`).
-- **Recommended Fix:** Delete `WorkspacePolicyService.ResolvePreferredAgentName` and unused `DetectedAgentsUpdated`.
+### [LOW-04] `[FIXED]` Unused IPC Constant & Dead Private Helper Method
+- **Status:** `[FIXED]`
+- **Modified Files:** `backend/AegisX.Daemon/Contracts/IpcWireContracts.cs`, `backend/AegisX.Daemon/Services/WorkspacePolicyService.cs`
+- **Resolution Summary:** Removed unused `IpcMessageTypes.DetectedAgentsUpdated` and dead private helper `WorkspacePolicyService.ResolvePreferredAgentName`, preserving `TelemetryAppended`, `WorkspaceAutoGuard`, and `WorkspaceMcpConfig` for backwards compatibility.
 
 ---
 

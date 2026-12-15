@@ -95,7 +95,6 @@ public static class IpcMessageTypes
     public const string ApprovalRequested = "approval.requested";
     public const string ApprovalResolved = "approval.resolved";
     public const string ProxyUpdated = "proxy.updated";
-    public const string DetectedAgentsUpdated = "agents.detected.updated";
     public const string AgentStarted = "agent.started";
     public const string AgentUpdated = "agent.updated";
     public const string AgentExited = "agent.exited";

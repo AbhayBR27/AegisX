@@ -15,8 +15,8 @@
     "semantic_hash": ""
   },
   "AegisX.Core/PolicyEngine.cs": {
-    "mtime": 1797264841.308643,
-    "ast_hash": "b19d29795e2ec4dbf33255d34bd2b481",
+    "mtime": 1797359180.0667038,
+    "ast_hash": "1a892fa60bfb084ce32e98a2f582e0e8",
     "semantic_hash": ""
   },
   "AegisX.Core/SecureGuardrailStore.cs": {
@@ -25,8 +25,8 @@
     "semantic_hash": ""
   },
   "AegisX.Core/ToolActionMapper.cs": {
-    "mtime": 1797189949.3666945,
-    "ast_hash": "89aafb1bc66c9e02e3890645423e4312",
+    "mtime": 1797359180.1797235,
+    "ast_hash": "cb447a2adb0c5e924cbb9f23d9687b12",
     "semantic_hash": ""
   },
   "AegisX.Proxy/AegisX.Proxy.csproj": {
@@ -60,8 +60,8 @@
     "semantic_hash": ""
   },
   "App.xaml.cs": {
-    "mtime": 1797351284.908528,
-    "ast_hash": "45e06a75693d34ef10b40c1d528a10d3",
+    "mtime": 1797359224.619908,
+    "ast_hash": "15f6be305b723ede8fee152c909141a0",
     "semantic_hash": ""
   },
   "Converters/AegisConverters.cs": {
@@ -105,8 +105,8 @@
     "semantic_hash": ""
   },
   "ViewModels/MainViewModel.cs": {
-    "mtime": 1797354871.0902896,
-    "ast_hash": "31a9f490067398693b1643225627c8ee",
+    "mtime": 1797359224.690645,
+    "ast_hash": "516ff02987f47cd1eec71bc5ff3eb6e1",
     "semantic_hash": ""
   },
   "Views/AgentMonitorPage.xaml.cs": {
@@ -210,8 +210,8 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Contracts/IpcWireContracts.cs": {
-    "mtime": 1797353618.866543,
-    "ast_hash": "108e376bc74faf271cb4ee3d0da7ea79",
+    "mtime": 1797359180.503769,
+    "ast_hash": "62b6bf286f37b3ea7722bb74e8c912dd",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Contracts/NdjsonPipeStream.cs": {
@@ -225,8 +225,8 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Data/ActiveProxyRepository.cs": {
-    "mtime": 1796930149.9079738,
-    "ast_hash": "8fde8598dbcdaa3e31651669232a5af6",
+    "mtime": 1797359224.7750463,
+    "ast_hash": "96aadf1946f5014afab3a0f477bbb99d",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Data/SchemaBootstrapper.cs": {
@@ -295,18 +295,18 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Native/ModuleInspector.cs": {
-    "mtime": 1796930149.9146886,
-    "ast_hash": "3f77c791ef5109081eb3657efcea6c31",
+    "mtime": 1797359225.2145214,
+    "ast_hash": "2d34c5bd1a29a04383d3fe5a0c729fb0",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Native/NtProcessReader.cs": {
-    "mtime": 1796930149.9146886,
-    "ast_hash": "df561f1cd2ac1bb38d28cc66974b2527",
+    "mtime": 1797359224.9879935,
+    "ast_hash": "e24dfeddae0b49d52825f1fa09065e64",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Native/OpenDirectoryHandleReader.cs": {
-    "mtime": 1796930149.915695,
-    "ast_hash": "f74c4b69517e5bcf97dc65665d645e13",
+    "mtime": 1797359225.096076,
+    "ast_hash": "4c570cf0807fb34a4e0f78028f0b4f53",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Native/PeSubsystemReader.cs": {
@@ -335,8 +335,8 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Services/AgentDiscoveryService.cs": {
-    "mtime": 1797053871.0126808,
-    "ast_hash": "c3ad23923f54fe73c81e7f9d534d3c29",
+    "mtime": 1797359224.8858733,
+    "ast_hash": "9e2d611a7d7adac14eb63b5a6fcd2b61",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Services/ApprovalQueueService.cs": {
@@ -360,8 +360,8 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Services/KernelProcessGraphService.cs": {
-    "mtime": 1797001642.6549337,
-    "ast_hash": "77900d0c90ec9b3b82ab1dc08ab1b39b",
+    "mtime": 1797359180.2813654,
+    "ast_hash": "662e54371cf0b83d55e95ee21a1a6fb2",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Services/McpConfigWrapperService.cs": {
@@ -405,8 +405,8 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Services/WorkspacePolicyService.cs": {
-    "mtime": 1797356769.169628,
-    "ast_hash": "b0d28748f6e1d88638aa785467e3ffb4",
+    "mtime": 1797359180.6168756,
+    "ast_hash": "23677d469b79d8f2b2a9a051cc6de0b1",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Workers/AgentDiscoveryWorker.cs": {
@@ -760,13 +760,13 @@
     "semantic_hash": ""
   },
   "obj/x64/Debug/net8.0-windows10.0.22621.0/input.json": {
-    "mtime": 1797358307.8181994,
+    "mtime": 1797359356.1065266,
     "ast_hash": "6ee8180fb6b052f6955a6824f43ef9e2",
     "semantic_hash": ""
   },
   "obj/x64/Debug/net8.0-windows10.0.22621.0/output.json": {
-    "mtime": 1797358314.7631693,
-    "ast_hash": "c5e5e31c1847fcf4701e67de55e9f17e",
+    "mtime": 1797359363.3649554,
+    "ast_hash": "29849ea0493cb11a88d7ea5bc73c2b5f",
     "semantic_hash": ""
   },
   "obj/x64/Debug/net8.0-windows10.0.22621.0/AegisX.csproj.FileListAbsolute.txt": {
@@ -900,13 +900,13 @@
     "semantic_hash": ""
   },
   "obj/x64/Debug/net8.0-windows10.0.22621.0/AegisX.AssemblyInfo.cs": {
-    "mtime": 1797098218.5514674,
-    "ast_hash": "a6e277cef3cfec35f1efdbcc7ede64d1",
+    "mtime": 1797359363.6045332,
+    "ast_hash": "a4f6717c8612f5c8b3e919bd04e47ca6",
     "semantic_hash": ""
   },
   "obj/x64/Debug/net8.0-windows10.0.22621.0/AegisX.sourcelink.json": {
-    "mtime": 1797098218.568375,
-    "ast_hash": "a0ba30c9e4bd11d1b61de24e573f2506",
+    "mtime": 1797359363.6271,
+    "ast_hash": "a9f138f278ba83b1c172d580a4451894",
     "semantic_hash": ""
   },
   "bin/x64/Debug/net8.0-windows10.0.22621.0/Microsoft.UI.Xaml/Assets/map.html": {
@@ -1475,8 +1475,8 @@
     "semantic_hash": ""
   },
   "backend/AegisX.Backend.Tests/SecurityHardeningBaselineTests.cs": {
-    "mtime": 1797358143.527359,
-    "ast_hash": "39bf49955091f8cf601484ba6308dc47",
+    "mtime": 1797359274.1601908,
+    "ast_hash": "456da58c3e30e09512cad33d7e932874",
     "semantic_hash": ""
   },
   "backend/AegisX.Daemon/Data/DbKeyProvider.cs": {
@@ -1510,8 +1510,8 @@
     "semantic_hash": ""
   },
   "AUDIT_REPORT.md": {
-    "mtime": 1797358340.1819906,
-    "ast_hash": "0eccbc2cbc85a641511194b2d02b99b6",
+    "mtime": 1797359402.2830927,
+    "ast_hash": "c49289e5908f519b57227f1b130776a0",
     "semantic_hash": ""
   }
 }

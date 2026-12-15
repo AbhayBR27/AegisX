@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -240,11 +242,18 @@ internal static class NtProcessReader
 
             if (string.IsNullOrWhiteSpace(imagePath))
             {
-                var pathBuf = new char[1024];
-                int len = pathBuf.Length;
-                if (QueryFullProcessImageNameW(limitedHandle, 0, pathBuf, ref len) && len > 0)
+                var pathBuf = ArrayPool<char>.Shared.Rent(1024);
+                try
                 {
-                    imagePath = new string(pathBuf, 0, len);
+                    int len = pathBuf.Length;
+                    if (QueryFullProcessImageNameW(limitedHandle, 0, pathBuf, ref len) && len > 0)
+                    {
+                        imagePath = new string(pathBuf, 0, len);
+                    }
+                }
+                finally
+                {
+                    ArrayPool<char>.Shared.Return(pathBuf);
                 }
             }
 
@@ -443,66 +452,74 @@ internal static class NtProcessReader
         try
         {
             // Read bounded memory pages looking for UTF-16LE \0\0 block terminator.
-            byte[] buffer = new byte[4096];
-            using var ms = new MemoryStream(8192);
-            int totalRead = 0;
-
-            while (totalRead < MaxEnvironmentBytes)
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(4096);
+            try
             {
-                if (!ReadProcessMemory(hProcess, envPtr + totalRead, buffer, buffer.Length, out int chunkRead) || chunkRead <= 0)
-                {
-                    break;
-                }
+                using var ms = new MemoryStream(8192);
+                int totalRead = 0;
 
-                ms.Write(buffer, 0, chunkRead);
-                totalRead += chunkRead;
-
-                // Stop once we observe double-null UTF-16LE terminator across buffer boundary or within chunk.
-                var raw = ms.GetBuffer();
-                int len = (int)ms.Length;
-                bool terminated = false;
-                for (int i = Math.Max(0, len - chunkRead - 2); i + 3 < len; i += 2)
+                while (totalRead < MaxEnvironmentBytes)
                 {
-                    if (raw[i] == 0 && raw[i + 1] == 0 && raw[i + 2] == 0 && raw[i + 3] == 0)
+                    int chunkLimit = Math.Min(4096, buffer.Length);
+                    if (!ReadProcessMemory(hProcess, envPtr + totalRead, buffer, chunkLimit, out int chunkRead) || chunkRead <= 0)
                     {
-                        terminated = true;
+                        break;
+                    }
+
+                    ms.Write(buffer, 0, chunkRead);
+                    totalRead += chunkRead;
+
+                    // Stop once we observe double-null UTF-16LE terminator across buffer boundary or within chunk.
+                    var raw = ms.GetBuffer();
+                    int len = (int)ms.Length;
+                    bool terminated = false;
+                    for (int i = Math.Max(0, len - chunkRead - 2); i + 3 < len; i += 2)
+                    {
+                        if (raw[i] == 0 && raw[i + 1] == 0 && raw[i + 2] == 0 && raw[i + 3] == 0)
+                        {
+                            terminated = true;
+                            break;
+                        }
+                    }
+
+                    if (terminated)
+                    {
                         break;
                     }
                 }
 
-                if (terminated)
+                if (ms.Length < 4)
                 {
-                    break;
-                }
-            }
-
-            if (ms.Length < 4)
-            {
-                return result;
-            }
-
-            var block = Encoding.Unicode.GetString(ms.GetBuffer(), 0, (int)ms.Length);
-            int offset = 0;
-            while (offset < block.Length)
-            {
-                int nullIdx = block.IndexOf('\0', offset);
-                if (nullIdx <= offset)
-                {
-                    break;
+                    return result;
                 }
 
-                var entry = block.AsSpan(offset, nullIdx - offset);
-                int eqIdx = entry.IndexOf('=');
-                if (eqIdx > 0)
+                var block = Encoding.Unicode.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+                int offset = 0;
+                while (offset < block.Length)
                 {
-                    var key = entry[..eqIdx].ToString();
-                    if (SafeAttributionEnvKeys.Contains(key))
+                    int nullIdx = block.IndexOf('\0', offset);
+                    if (nullIdx <= offset)
                     {
-                        result[key] = entry[(eqIdx + 1)..].ToString();
+                        break;
                     }
-                }
 
-                offset = nullIdx + 1;
+                    var entry = block.AsSpan(offset, nullIdx - offset);
+                    int eqIdx = entry.IndexOf('=');
+                    if (eqIdx > 0)
+                    {
+                        var key = entry[..eqIdx].ToString();
+                        if (SafeAttributionEnvKeys.Contains(key))
+                        {
+                            result[key] = entry[(eqIdx + 1)..].ToString();
+                        }
+                    }
+
+                    offset = nullIdx + 1;
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
             }
         }
         catch
@@ -550,76 +567,90 @@ internal static class NtProcessReader
     private static bool TryReadPointer64(IntPtr hProcess, IntPtr address, out IntPtr value)
     {
         value = IntPtr.Zero;
-        byte[] buf = new byte[8];
-        if (!ReadProcessMemory(hProcess, address, buf, buf.Length, out int bytesRead) || bytesRead != buf.Length)
+        Span<byte> buf = stackalloc byte[8];
+        if (!ReadProcessMemory(hProcess, address, ref MemoryMarshal.GetReference(buf), 8, out int bytesRead) || bytesRead != 8)
         {
             return false;
         }
 
-        value = new IntPtr(BitConverter.ToInt64(buf, 0));
+        value = new IntPtr(BinaryPrimitives.ReadInt64LittleEndian(buf));
         return true;
     }
 
     private static bool TryReadPointer32(IntPtr hProcess, IntPtr address, out IntPtr value)
     {
         value = IntPtr.Zero;
-        byte[] buf = new byte[4];
-        if (!ReadProcessMemory(hProcess, address, buf, buf.Length, out int bytesRead) || bytesRead != buf.Length)
+        Span<byte> buf = stackalloc byte[4];
+        if (!ReadProcessMemory(hProcess, address, ref MemoryMarshal.GetReference(buf), 4, out int bytesRead) || bytesRead != 4)
         {
             return false;
         }
 
-        value = new IntPtr(BitConverter.ToUInt32(buf, 0));
+        value = new IntPtr(BinaryPrimitives.ReadUInt32LittleEndian(buf));
         return true;
     }
 
     private static string? TryReadRemoteUnicodeString64(IntPtr hProcess, IntPtr remoteUnicodeStructAddr)
     {
-        int structSize = Marshal.SizeOf<UnicodeString>();
-        byte[] raw = new byte[structSize];
-        if (!ReadProcessMemory(hProcess, remoteUnicodeStructAddr, raw, structSize, out int read) || read != structSize)
+        const int structSize = 16; // UNICODE_STRING64: Length(2) + MaximumLength(2) + Pad(4) + Buffer(8)
+        Span<byte> raw = stackalloc byte[structSize];
+        if (!ReadProcessMemory(hProcess, remoteUnicodeStructAddr, ref MemoryMarshal.GetReference(raw), structSize, out int read) || read != structSize)
         {
             return null;
         }
 
-        ushort length = BitConverter.ToUInt16(raw, 0);
-        long bufferPtr = BitConverter.ToInt64(raw, 8);
+        ushort length = BinaryPrimitives.ReadUInt16LittleEndian(raw);
+        long bufferPtr = BinaryPrimitives.ReadInt64LittleEndian(raw[8..]);
         if (length == 0 || length > 32768 || bufferPtr == 0)
         {
             return null;
         }
 
-        byte[] chars = new byte[length];
-        if (!ReadProcessMemory(hProcess, new IntPtr(bufferPtr), chars, length, out int charRead) || charRead != length)
+        byte[] chars = ArrayPool<byte>.Shared.Rent(length);
+        try
         {
-            return null;
-        }
+            if (!ReadProcessMemory(hProcess, new IntPtr(bufferPtr), chars, length, out int charRead) || charRead != length)
+            {
+                return null;
+            }
 
-        return Encoding.Unicode.GetString(chars);
+            return Encoding.Unicode.GetString(chars, 0, length);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chars);
+        }
     }
 
     private static string? TryReadRemoteUnicodeString32(IntPtr hProcess, IntPtr remoteUnicodeStructAddr)
     {
-        byte[] raw = new byte[8];
-        if (!ReadProcessMemory(hProcess, remoteUnicodeStructAddr, raw, raw.Length, out int read) || read != raw.Length)
+        Span<byte> raw = stackalloc byte[8];
+        if (!ReadProcessMemory(hProcess, remoteUnicodeStructAddr, ref MemoryMarshal.GetReference(raw), 8, out int read) || read != 8)
         {
             return null;
         }
 
-        ushort length = BitConverter.ToUInt16(raw, 0);
-        uint bufferPtr = BitConverter.ToUInt32(raw, 4);
+        ushort length = BinaryPrimitives.ReadUInt16LittleEndian(raw);
+        uint bufferPtr = BinaryPrimitives.ReadUInt32LittleEndian(raw[4..]);
         if (length == 0 || length > 32768 || bufferPtr == 0)
         {
             return null;
         }
 
-        byte[] chars = new byte[length];
-        if (!ReadProcessMemory(hProcess, new IntPtr(bufferPtr), chars, length, out int charRead) || charRead != length)
+        byte[] chars = ArrayPool<byte>.Shared.Rent(length);
+        try
         {
-            return null;
-        }
+            if (!ReadProcessMemory(hProcess, new IntPtr(bufferPtr), chars, length, out int charRead) || charRead != length)
+            {
+                return null;
+            }
 
-        return Encoding.Unicode.GetString(chars);
+            return Encoding.Unicode.GetString(chars, 0, length);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chars);
+        }
     }
 
     private static List<SystemProcessEntry> CaptureToolhelpFallbackSafe()
@@ -693,12 +724,19 @@ internal static class NtProcessReader
                     }
                 }
 
-                var pathBuf = new char[1024];
-                int len = pathBuf.Length;
-                if (QueryFullProcessImageNameW(handle, 0, pathBuf, ref len) && len > 0)
+                var pathBuf = ArrayPool<char>.Shared.Rent(1024);
+                try
                 {
-                    var fullImage = new string(pathBuf, 0, len);
-                    processName = Path.GetFileNameWithoutExtension(fullImage);
+                    int len = pathBuf.Length;
+                    if (QueryFullProcessImageNameW(handle, 0, pathBuf, ref len) && len > 0)
+                    {
+                        var fullImage = new string(pathBuf, 0, len);
+                        processName = Path.GetFileNameWithoutExtension(fullImage);
+                    }
+                }
+                finally
+                {
+                    ArrayPool<char>.Shared.Return(pathBuf);
                 }
 
                 if (GetProcessTimes(handle, out long creationFileTime, out _, out _, out _) && creationFileTime > 0)
@@ -918,6 +956,15 @@ internal static class NtProcessReader
         IntPtr hProcess,
         IntPtr lpBaseAddress,
         [Out] byte[] lpBuffer,
+        int dwSize,
+        out int lpNumberOfBytesRead);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ReadProcessMemory(
+        IntPtr hProcess,
+        IntPtr lpBaseAddress,
+        ref byte lpBuffer,
         int dwSize,
         out int lpNumberOfBytesRead);
 

@@ -1,5 +1,6 @@
 using AegisX.Models;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -29,7 +30,9 @@ public sealed record DpiMetrics(
 
 public static class PolicyEngine
 {
+    private const int MaxGlobRegexCacheEntries = 512;
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(100);
+    private static readonly ConcurrentDictionary<string, Regex> GlobRegexCache = new(StringComparer.OrdinalIgnoreCase);
 
     public static readonly IReadOnlyList<DisplayProfile> DisplayProfiles =
     [
@@ -173,7 +176,25 @@ public static class PolicyEngine
                 return true;
         }
 
-        // Convert glob (** / * / ?) into an anchored regex
+        try
+        {
+            var regex = GetOrCompileGlobRegex(normPattern);
+            return regex.IsMatch(normalizedCandidate);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
+
+    private static Regex GetOrCompileGlobRegex(string normPattern)
+    {
+        if (GlobRegexCache.TryGetValue(normPattern, out var cached))
+        {
+            return cached;
+        }
+
+        // Convert glob (** / * / ?) into an anchored regex once per pattern and cache safely.
         var regexBuilder = new System.Text.StringBuilder("^");
         for (int i = 0; i < normPattern.Length; i++)
         {
@@ -201,14 +222,17 @@ public static class PolicyEngine
         }
         regexBuilder.Append('$');
 
-        try
+        var compiled = new Regex(
+            regexBuilder.ToString(),
+            RegexOptions.IgnoreCase | RegexOptions.Compiled,
+            RegexTimeout);
+
+        if (GlobRegexCache.Count >= MaxGlobRegexCacheEntries)
         {
-            return Regex.IsMatch(normalizedCandidate, regexBuilder.ToString(), RegexOptions.IgnoreCase, RegexTimeout);
+            GlobRegexCache.Clear();
         }
-        catch (RegexMatchTimeoutException)
-        {
-            return false;
-        }
+
+        return GlobRegexCache.GetOrAdd(normPattern, compiled);
     }
 
     public static PolicyEvaluationResult EvaluateToolCall(

@@ -479,6 +479,8 @@ public sealed class AgentDiscoveryService : IAgentDiscoveryService, IDisposable
     private readonly bool _ownsTaskTracker;
     private readonly ILogger<AgentDiscoveryService> _logger;
 
+    private const int MaxDnsCacheEntries = 1024;
+
     private readonly SemaphoreSlim _scanGate = new(1, 1);
     private readonly ConcurrentDictionary<IPAddress, CachedDnsEntry> _dnsCache = new();
     private readonly ConcurrentDictionary<IPAddress, byte> _inFlightDnsLookups = new();
@@ -4570,6 +4572,8 @@ public sealed class AgentDiscoveryService : IAgentDiscoveryService, IDisposable
             }
         }
 
+        PruneDnsCache(now);
+
         if (toResolve.Count > 0)
         {
             var backgroundBatch = QueueBackgroundDnsLookups(toResolve.Take(16), result);
@@ -4608,7 +4612,7 @@ public sealed class AgentDiscoveryService : IAgentDiscoveryService, IDisposable
                     using var timeoutCts = new CancellationTokenSource(DnsLookupTimeout);
                     var entry = await Dns.GetHostEntryAsync(ip.ToString(), timeoutCts.Token).ConfigureAwait(false);
                     var host = entry.HostName;
-                    _dnsCache[ip] = new CachedDnsEntry(host, DateTimeOffset.UtcNow.Add(DnsCacheTtl));
+                    SetDnsCacheEntry(ip, new CachedDnsEntry(host, DateTimeOffset.UtcNow.Add(DnsCacheTtl)));
                     if (!string.IsNullOrWhiteSpace(host))
                     {
                         lock (syncResult)
@@ -4619,7 +4623,7 @@ public sealed class AgentDiscoveryService : IAgentDiscoveryService, IDisposable
                 }
                 catch
                 {
-                    _dnsCache[ip] = new CachedDnsEntry(null, DateTimeOffset.UtcNow.AddMinutes(1));
+                    SetDnsCacheEntry(ip, new CachedDnsEntry(null, DateTimeOffset.UtcNow.AddMinutes(1)));
                 }
                 finally
                 {
@@ -4629,6 +4633,50 @@ public sealed class AgentDiscoveryService : IAgentDiscoveryService, IDisposable
         }
 
         return tasks;
+    }
+
+    internal void SetDnsCacheEntryForTesting(IPAddress ip, string? host, DateTimeOffset expiresUtc) =>
+        SetDnsCacheEntry(ip, new CachedDnsEntry(host, expiresUtc));
+
+    internal int DnsCacheCountForTesting => _dnsCache.Count;
+
+    internal void PruneDnsCache(DateTimeOffset now)
+    {
+        if (_dnsCache.IsEmpty)
+        {
+            return;
+        }
+
+        foreach (var kvp in _dnsCache)
+        {
+            if (kvp.Value.ExpiresUtc <= now)
+            {
+                _dnsCache.TryRemove(kvp.Key, out _);
+            }
+        }
+
+        int overflow = _dnsCache.Count - MaxDnsCacheEntries;
+        if (overflow > 0)
+        {
+            foreach (var victim in _dnsCache
+                         .OrderBy(kvp => kvp.Value.ExpiresUtc)
+                         .Take(overflow)
+                         .Select(kvp => kvp.Key)
+                         .ToArray())
+            {
+                _dnsCache.TryRemove(victim, out _);
+            }
+        }
+    }
+
+    private void SetDnsCacheEntry(IPAddress ip, CachedDnsEntry entry)
+    {
+        var now = DateTimeOffset.UtcNow;
+        _dnsCache[ip] = entry;
+        if (_dnsCache.Count > MaxDnsCacheEntries)
+        {
+            PruneDnsCache(now);
+        }
     }
 
     private IReadOnlyList<ProjectWorkspace> GetRegisteredWorkspaces()

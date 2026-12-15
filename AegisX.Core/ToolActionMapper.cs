@@ -12,8 +12,13 @@ namespace AegisX.Services;
 /// and selective block message generation shared across <c>AegisX.Core</c>, <c>AegisX.Daemon</c>,
 /// <c>AegisX.McpProxy</c>, and the WinUI client.
 /// </summary>
-public static class ToolActionMapper
+public static partial class ToolActionMapper
 {
+    [GeneratedRegex(@"(?:^|\s)-[a-z]*c\s+(.*)$", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 100)]
+    private static partial Regex PosixShellCommandRegex();
+
+    [GeneratedRegex(@"(?:^|\s)-(?:Command|c)\s+(.*)$", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 100)]
+    private static partial Regex PowerShellCommandRegex();
     public const string ReadFile = "read_file";
     public const string ListDirectory = "list_directory";
     public const string SearchFile = "search_file";
@@ -989,22 +994,34 @@ public static class ToolActionMapper
 
         if (shellName is "bash" or "sh" or "zsh")
         {
-            var match = Regex.Match(remainder, @"(?:^|\s)-[a-z]*c\s+(.*)$", RegexOptions.IgnoreCase);
-            if (match.Success)
+            try
             {
-                payload = UnwrapOuterQuotes(match.Groups[1].Value.Trim());
-                return !string.IsNullOrWhiteSpace(payload);
+                var match = PosixShellCommandRegex().Match(remainder);
+                if (match.Success)
+                {
+                    payload = UnwrapOuterQuotes(match.Groups[1].Value.Trim());
+                    return !string.IsNullOrWhiteSpace(payload);
+                }
+            }
+            catch (RegexMatchTimeoutException)
+            {
             }
 
             return false;
         }
 
         // powershell / pwsh: look for -Command / -c followed by command payload (if not -EncodedCommand which evaluator decodes separately)
-        var psMatch = Regex.Match(remainder, @"(?:^|\s)-(?:Command|c)\s+(.*)$", RegexOptions.IgnoreCase);
-        if (psMatch.Success)
+        try
         {
-            payload = UnwrapOuterQuotes(psMatch.Groups[1].Value.Trim());
-            return !string.IsNullOrWhiteSpace(payload);
+            var psMatch = PowerShellCommandRegex().Match(remainder);
+            if (psMatch.Success)
+            {
+                payload = UnwrapOuterQuotes(psMatch.Groups[1].Value.Trim());
+                return !string.IsNullOrWhiteSpace(payload);
+            }
+        }
+        catch (RegexMatchTimeoutException)
+        {
         }
 
         return false;

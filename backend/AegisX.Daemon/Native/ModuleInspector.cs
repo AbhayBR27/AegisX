@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -33,6 +34,8 @@ internal static class ModuleInspector
         }
 
         IntPtr handle = IntPtr.Zero;
+        IntPtr[]? modules = null;
+        char[]? pathBuf = null;
         try
         {
             handle = OpenProcess(ProcessQueryAndVmRead, bInheritHandle: false, unchecked((uint)pid));
@@ -41,21 +44,21 @@ internal static class ModuleInspector
                 return [];
             }
 
-            IntPtr[] modules = new IntPtr[MaxInspectedModules];
-            int bytesAvailable = modules.Length * IntPtr.Size;
+            modules = ArrayPool<IntPtr>.Shared.Rent(MaxInspectedModules);
+            int bytesAvailable = MaxInspectedModules * IntPtr.Size;
             if (!EnumProcessModulesEx(handle, modules, bytesAvailable, out int bytesNeeded, ListModulesAll))
             {
                 return [];
             }
 
-            int count = Math.Min(modules.Length, bytesNeeded / IntPtr.Size);
+            int count = Math.Min(MaxInspectedModules, bytesNeeded / IntPtr.Size);
             if (count <= 0)
             {
                 return [];
             }
 
             var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var pathBuf = new char[512];
+            pathBuf = ArrayPool<char>.Shared.Rent(512);
 
             for (int i = 0; i < count; i++)
             {
@@ -93,6 +96,16 @@ internal static class ModuleInspector
         }
         finally
         {
+            if (pathBuf is not null)
+            {
+                ArrayPool<char>.Shared.Return(pathBuf);
+            }
+
+            if (modules is not null)
+            {
+                ArrayPool<IntPtr>.Shared.Return(modules);
+            }
+
             if (handle != IntPtr.Zero)
             {
                 CloseHandle(handle);

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -81,62 +82,69 @@ internal static class OpenDirectoryHandleReader
 
             IntPtr currentProc = GetCurrentProcess();
             var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var pathBuf = new char[1024];
-            int inspected = 0;
-
-            foreach (IntPtr handleVal in handles)
+            var pathBuf = ArrayPool<char>.Shared.Rent(1024);
+            try
             {
-                if (inspected >= MaxInspectedDiskHandles || sw.ElapsedMilliseconds >= budgetMs)
-                {
-                    break;
-                }
+                int inspected = 0;
 
-                IntPtr dup = IntPtr.Zero;
-                try
+                foreach (IntPtr handleVal in handles)
                 {
-                    if (!DuplicateHandle(
-                            targetProc,
-                            handleVal,
-                            currentProc,
-                            out dup,
-                            dwDesiredAccess: 0,
-                            bInheritHandle: false,
-                            dwOptions: DuplicateSameAccess) ||
-                        dup == IntPtr.Zero)
+                    if (inspected >= MaxInspectedDiskHandles || sw.ElapsedMilliseconds >= budgetMs)
                     {
-                        continue;
+                        break;
                     }
 
-                    // Strictly check FILE_TYPE_DISK before querying path to avoid synchronous Named Pipe (FILE_TYPE_PIPE) deadlocks.
-                    if (GetFileType(dup) != FileTypeDisk)
+                    IntPtr dup = IntPtr.Zero;
+                    try
                     {
-                        continue;
-                    }
+                        if (!DuplicateHandle(
+                                targetProc,
+                                handleVal,
+                                currentProc,
+                                out dup,
+                                dwDesiredAccess: 0,
+                                bInheritHandle: false,
+                                dwOptions: DuplicateSameAccess) ||
+                            dup == IntPtr.Zero)
+                        {
+                            continue;
+                        }
 
-                    inspected++;
-                    uint chars = GetFinalPathNameByHandleW(dup, pathBuf, (uint)pathBuf.Length, VolumeNameDos);
-                    if (chars == 0 || chars >= pathBuf.Length)
-                    {
-                        continue;
-                    }
+                        // Strictly check FILE_TYPE_DISK before querying path to avoid synchronous Named Pipe (FILE_TYPE_PIPE) deadlocks.
+                        if (GetFileType(dup) != FileTypeDisk)
+                        {
+                            continue;
+                        }
 
-                    var raw = new string(pathBuf, 0, (int)chars);
-                    var normalized = StripExtendedPrefix(raw);
-                    if (!string.IsNullOrWhiteSpace(normalized) && Directory.Exists(normalized))
+                        inspected++;
+                        uint chars = GetFinalPathNameByHandleW(dup, pathBuf, (uint)pathBuf.Length, VolumeNameDos);
+                        if (chars == 0 || chars >= pathBuf.Length)
+                        {
+                            continue;
+                        }
+
+                        var raw = new string(pathBuf, 0, (int)chars);
+                        var normalized = StripExtendedPrefix(raw);
+                        if (!string.IsNullOrWhiteSpace(normalized) && Directory.Exists(normalized))
+                        {
+                            dirs.Add(normalized.Length > 3 ? normalized.TrimEnd('\\', '/') : normalized);
+                        }
+                    }
+                    catch
                     {
-                        dirs.Add(normalized.Length > 3 ? normalized.TrimEnd('\\', '/') : normalized);
+                    }
+                    finally
+                    {
+                        if (dup != IntPtr.Zero)
+                        {
+                            CloseHandle(dup);
+                        }
                     }
                 }
-                catch
-                {
-                }
-                finally
-                {
-                    if (dup != IntPtr.Zero)
-                    {
-                        CloseHandle(dup);
-                    }
-                }
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(pathBuf);
             }
 
             return dirs.ToList();

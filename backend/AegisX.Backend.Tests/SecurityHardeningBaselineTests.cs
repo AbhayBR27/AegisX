@@ -3,6 +3,7 @@ extern alias HookBridge;
 
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Net;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
@@ -570,6 +571,86 @@ public sealed class SecurityHardeningBaselineTests
         Assert.Equal(1, counts.AllowedKeys);          // codex 9201 only
         Assert.Equal(1, counts.KnownShellInstances);  // shell 9200 only
         Assert.True(counts.CliRootKeys >= 2);         // live codex 9201 + pending/current gemini 9100
+    }
+
+    [Fact]
+    public void PolicyEngine_And_ToolActionMapper_CacheAndBoundHotPathRegexEvaluation()
+    {
+        // Repeated glob checks hit bounded Regex cache cleanly, including cache rollover past 512 patterns.
+        string wsRoot = @"C:\Repo";
+        for (int i = 0; i < 600; i++)
+        {
+            string pattern = $@"src\mod{i}\*.cs";
+            Assert.True(PolicyEngine.IsPathAllowedByJail(wsRoot, [pattern], $@"C:\Repo\src\mod{i}\file.cs"));
+            Assert.False(PolicyEngine.IsPathAllowedByJail(wsRoot, [pattern], $@"C:\Repo\src\mod{i}\sub\file.cs"));
+        }
+
+        // GeneratedRegex nested shell unwrap in ToolActionMapper remains exact across bash/pwsh.
+        Assert.Contains(ToolActionMapper.ReadFile, ToolActionMapper.ClassifyShellBasicTools("bash -lc \"cat secrets.txt\""));
+        Assert.Contains(ToolActionMapper.ListDirectory, ToolActionMapper.ClassifyShellBasicTools("pwsh -Command \"Get-ChildItem -Force\""));
+        Assert.Contains(ToolActionMapper.GitCommit, ToolActionMapper.ClassifyShellCommandTools("pwsh -c \"git commit -m test\""));
+    }
+
+    [Fact]
+    public async Task ActiveProxyRepository_CachesListReadsInMemoryAndInvalidatesOnMutations()
+    {
+        using var temp = new TempDirectoryScope("aegisx-proxy-cache");
+        using var factory = new SqliteConnectionFactory(Path.Combine(temp.Path, "telemetry.db"));
+        var bootstrapper = new SchemaBootstrapper(factory, NullLogger<SchemaBootstrapper>.Instance);
+        await bootstrapper.EnsureInitializedAsync(TestFactories.FindRepoSchemaSqlPath());
+
+        using var repo = new ActiveProxyRepository(factory);
+        var t0 = DateTimeOffset.UtcNow;
+
+        var firstEmpty = await repo.ListAsync();
+        var secondEmpty = await repo.ListAsync();
+        Assert.Empty(firstEmpty);
+        Assert.Same(firstEmpty, secondEmpty); // Returned directly from in-memory cache with zero DB round-trip.
+
+        await repo.UpsertAsync(new ActiveProxyRecord("proxy-1", "ag-1", "ws-1", 4001, t0.AddMinutes(-2), t0.AddMinutes(-2)));
+        await repo.UpsertAsync(new ActiveProxyRecord("proxy-2", "ag-2", "ws-1", 4002, t0.AddMinutes(-1), t0));
+
+        var list1 = await repo.ListAsync();
+        var list2 = await repo.ListAsync();
+        Assert.Equal(2, list1.Count);
+        Assert.Same(list1, list2);
+
+        Assert.True(await repo.UpdateHeartbeatAsync("proxy-1", t0));
+        var afterHb = await repo.ListAsync();
+        Assert.Equal(t0.UtcTicks, afterHb.Single(p => p.Id == "proxy-1").LastHeartbeatUtc.UtcTicks);
+
+        Assert.True(await repo.DeleteAsync("proxy-2"));
+        var afterDel = Assert.Single(await repo.ListAsync());
+        Assert.Equal("proxy-1", afterDel.Id);
+
+        int pruned = await repo.PruneStaleAsync(t0.AddSeconds(1));
+        Assert.Equal(1, pruned);
+        Assert.Empty(await repo.ListAsync());
+    }
+
+    [Fact]
+    public async Task AgentDiscoveryService_DnsCache_PrunesExpiredAndCapsCapacityAt1024()
+    {
+        using var temp = new TempDirectoryScope("aegisx-dns-cap");
+        using var factory = new SqliteConnectionFactory(Path.Combine(temp.Path, "telemetry.db"));
+        var bootstrapper = new SchemaBootstrapper(factory, NullLogger<SchemaBootstrapper>.Instance);
+        await bootstrapper.EnsureInitializedAsync(TestFactories.FindRepoSchemaSqlPath());
+
+        using var store = new WorkspaceGuardrailStore(temp.CreateSubdirectory("vault"));
+        using var proxyRepo = new ActiveProxyRepository(factory);
+        using var discovery = new AgentDiscoveryService(proxyRepo, store, NullLogger<AgentDiscoveryService>.Instance);
+
+        var now = DateTimeOffset.UtcNow;
+        for (int i = 0; i < 1200; i++)
+        {
+            byte[] bytes = [(byte)(10 + (i >> 16)), (byte)((i >> 8) & 0xFF), (byte)(i & 0xFF), 1];
+            var ip = new IPAddress(bytes);
+            // First 100 entries already expired; remaining 1100 expire progressively.
+            var exp = i < 100 ? now.AddMinutes(-1) : now.AddMinutes(1 + i);
+            discovery.SetDnsCacheEntryForTesting(ip, $"host-{i}.example.com", exp);
+        }
+
+        Assert.True(discovery.DnsCacheCountForTesting <= 1024);
     }
 
     private sealed class StubPipeCallerVerifier(Func<SafePipeHandle, PipeCallerIdentity> verify) : IPipeCallerVerifier

@@ -384,6 +384,8 @@ public sealed class KernelProcessGraphService
 
     internal void EvictPid(int pid)
     {
+        _initialShellCwd.TryRemove(pid, out _);
+
         if (_processCache.TryRemove(pid, out var exited) &&
             (IsShimOrShellNode(exited.ProcessName, exited.MainModulePath) || exited.ParentPid is > 0))
         {

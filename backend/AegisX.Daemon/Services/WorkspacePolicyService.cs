@@ -1826,36 +1826,6 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         }
     }
 
-    private string ResolvePreferredAgentName(string workspacePath, string workspaceName)
-    {
-        var liveMatch = _discoveryService?.GetCachedSnapshot().Agents.FirstOrDefault(a =>
-            !string.IsNullOrWhiteSpace(a.WorkingDirectory) &&
-            string.Equals(
-                PolicyEngine.NormalizeWindowsPath(a.WorkingDirectory),
-                PolicyEngine.NormalizeWindowsPath(workspacePath),
-                StringComparison.OrdinalIgnoreCase));
-        if (!string.IsNullOrWhiteSpace(liveMatch?.Name))
-        {
-            return liveMatch.Name;
-        }
-
-        var markers = AgentDiscoveryService.ScanWorkspaceFootprint(workspacePath);
-        if (markers.Any(m => m.Contains("claude", StringComparison.OrdinalIgnoreCase)))
-        {
-            return "Claude Code";
-        }
-        if (markers.Any(m => m.Contains("gemini", StringComparison.OrdinalIgnoreCase)))
-        {
-            return "Antigravity CLI";
-        }
-        if (markers.Any(m => m.Contains("cursor", StringComparison.OrdinalIgnoreCase)))
-        {
-            return "Cursor Agent";
-        }
-
-        return string.IsNullOrWhiteSpace(workspaceName) ? "Workspace Agent" : $"{workspaceName} Agent";
-    }
-
     private static string CanonicalizeWorkspacePath(string rawPath)
     {
         var trimmed = (rawPath ?? string.Empty).Trim();

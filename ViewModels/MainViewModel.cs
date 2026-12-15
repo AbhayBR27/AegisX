@@ -977,7 +977,12 @@ public sealed class MainViewModel : ObservableObject
         }
 
         try { _uptimeTimer?.Stop(); } catch { }
-        try { _telemetrySearchCts?.Cancel(); } catch { }
+        var searchCts = Interlocked.Exchange(ref _telemetrySearchCts, null);
+        if (searchCts is not null)
+        {
+            try { searchCts.Cancel(); } catch { }
+            try { searchCts.Dispose(); } catch { }
+        }
 
         if (_pipeClient is not null)
         {
@@ -3828,9 +3833,14 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        _telemetrySearchCts?.Cancel();
         var cts = new CancellationTokenSource();
-        _telemetrySearchCts = cts;
+        var prevCts = Interlocked.Exchange(ref _telemetrySearchCts, cts);
+        if (prevCts is not null)
+        {
+            try { prevCts.Cancel(); } catch { }
+        }
+
+        var token = cts.Token;
         var filter = TelemetryFilter;
         var query = SearchQuery;
 
@@ -3838,12 +3848,12 @@ public sealed class MainViewModel : ObservableObject
         {
             try
             {
-                await Task.Delay(180, cts.Token).ConfigureAwait(false);
+                await Task.Delay(180, token).ConfigureAwait(false);
                 var resp = await _pipeClient.QueryTelemetryAsync(
                     new TelemetryQueryRequest(filter, string.IsNullOrWhiteSpace(query) ? null : query, 200),
-                    cts.Token).ConfigureAwait(false);
+                    token).ConfigureAwait(false);
 
-                if (cts.Token.IsCancellationRequested) return;
+                if (token.IsCancellationRequested) return;
 
                 PostToUi(() =>
                 {
@@ -3873,9 +3883,17 @@ public sealed class MainViewModel : ObservableObject
             catch (OperationCanceledException)
             {
             }
+            catch (ObjectDisposedException)
+            {
+            }
             catch (Exception ex)
             {
                 AegisClientLogger.Warn("MainViewModel", "Background telemetry query failed.", ex);
+            }
+            finally
+            {
+                Interlocked.CompareExchange(ref _telemetrySearchCts, null, cts);
+                try { cts.Dispose(); } catch { }
             }
         });
     }
