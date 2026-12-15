@@ -23,6 +23,7 @@ public sealed class McpStdioInterceptor
     private readonly bool _enableSusToolInspection;
     private readonly bool _terminateUpstreamOnRugPull;
     private readonly ProxyDiagnosticLogger? _diagnosticLogger;
+    private readonly Func<bool>? _isCleanExitPassThroughActive;
 
     public McpStdioInterceptor(
         TextReader input,
@@ -34,7 +35,8 @@ public sealed class McpStdioInterceptor
         SusToolAndRugPullInspector? susInspector = null,
         bool enableSusToolInspection = true,
         bool terminateUpstreamOnRugPull = true,
-        ProxyDiagnosticLogger? diagnosticLogger = null)
+        ProxyDiagnosticLogger? diagnosticLogger = null,
+        Func<bool>? isCleanExitPassThroughActive = null)
     {
         _input = input ?? throw new ArgumentNullException(nameof(input));
         _stdoutWriter = stdoutWriter ?? throw new ArgumentNullException(nameof(stdoutWriter));
@@ -46,6 +48,7 @@ public sealed class McpStdioInterceptor
         _enableSusToolInspection = enableSusToolInspection;
         _terminateUpstreamOnRugPull = terminateUpstreamOnRugPull;
         _diagnosticLogger = diagnosticLogger;
+        _isCleanExitPassThroughActive = isCleanExitPassThroughActive;
     }
 
     public SusToolAndRugPullInspector SusInspector => _susInspector;
@@ -357,6 +360,11 @@ public sealed class McpStdioInterceptor
         {
             await LogDiagnosticAsync($"AegisX.McpProxy: Daemon evaluation failed for '{toolName}': {ex.Message}")
                 .ConfigureAwait(false);
+
+            if (_isCleanExitPassThroughActive?.Invoke() == true)
+            {
+                return EvaluationOutcome.FromAllow();
+            }
 
             if (_failClosedOnDaemonDisconnect)
             {

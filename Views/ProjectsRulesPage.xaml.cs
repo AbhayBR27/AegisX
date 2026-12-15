@@ -21,8 +21,7 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
     public MainViewModel ViewModel => App.ViewModel;
     private RuleTab _activeTab = RuleTab.ToolPermissions;
     private bool _isSyncingAgentUi;
-    private bool _isUpdatingWorkspaceGuard;
-    private bool _isUpdatingAgentGuard;
+    private bool _isSyncingAttachGuardToggle;
     private bool _isRegisterDialogOpen;
     private bool _areVmHandlersAttached;
     private string? _lastSubPageAnimationKey;
@@ -30,26 +29,9 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
     private string? _editingPathPattern;
     private string? _editingRegexPattern;
 
-    private static readonly (string Tool, string Scope)[] PredefinedToolPresets =
-    [
-        ("read_file", "Read workspace files"),
-        ("write_file", "Create or modify files"),
-        ("delete_file", "Remove files from disk"),
-        ("execute_command", "Run PowerShell or CLI process"),
-        ("list_directory", "List workspace directory contents"),
-        ("search_file", "Search files and text in workspace"),
-        ("fetch_url", "Make external HTTP/HTTPS requests"),
-        ("git_commit", "Create git commits or modify repository history"),
-        ("env_read", "Access environment variables or secrets"),
-        ("database_query", "Execute SQL or database queries")
-    ];
-
-    private string? _lastAutoFilledScope;
-
     public ProjectsRulesPage()
     {
         InitializeComponent();
-        PopulateToolPresetFlyouts();
         Loaded += (_, _) =>
         {
             AttachHandlers();
@@ -62,6 +44,7 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
         ActualThemeChanged += (_, _) =>
         {
             UpdateTabVisuals();
+            UpdateSafePresetVisual();
             EvaluatePathTest();
             EvaluateRegexTest();
         };
@@ -136,42 +119,13 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
         EvaluateRegexTest();
     }
 
-    private void PopulateToolPresetFlyouts()
-    {
-        ToolNameFlyout.Items.Clear();
-        ToolScopeFlyout.Items.Clear();
-
-        foreach (var (tool, scope) in PredefinedToolPresets)
-        {
-            var toolItem = new MenuFlyoutItem { Text = tool };
-            toolItem.Click += (_, _) =>
-            {
-                NewToolNameBox.Text = tool;
-                if (string.IsNullOrWhiteSpace(NewToolScopeBox.Text) ||
-                    string.Equals(NewToolScopeBox.Text, _lastAutoFilledScope, StringComparison.Ordinal))
-                {
-                    NewToolScopeBox.Text = scope;
-                    _lastAutoFilledScope = scope;
-                }
-            };
-            ToolNameFlyout.Items.Add(toolItem);
-
-            var scopeItem = new MenuFlyoutItem { Text = scope };
-            scopeItem.Click += (_, _) =>
-            {
-                NewToolScopeBox.Text = scope;
-                _lastAutoFilledScope = null;
-            };
-            ToolScopeFlyout.Items.Add(scopeItem);
-        }
-    }
-
     private void SyncGuardTogglesUi()
     {
         _isSyncingAgentUi = true;
+        _isSyncingAttachGuardToggle = true;
         try
         {
-            if (!_isUpdatingWorkspaceGuard && WorkspaceAttachGuardToggle is not null)
+            if (WorkspaceAttachGuardToggle is not null)
             {
                 bool desired = ViewModel.SelectedWorkspaceGuardAttached;
                 if (WorkspaceAttachGuardToggle.IsOn != desired)
@@ -180,7 +134,7 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
                 }
             }
 
-            if (!_isUpdatingAgentGuard && AttachGuardToggle is not null)
+            if (AttachGuardToggle is not null)
             {
                 bool desiredAgent = ViewModel.SelectedAgent?.GuardAttached ?? false;
                 if (AttachGuardToggle.IsOn != desiredAgent)
@@ -188,16 +142,43 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
                     AttachGuardToggle.IsOn = desiredAgent;
                 }
             }
+
+            if (OverrideBasicRulesToggle is not null)
+            {
+                bool desiredOverride = ViewModel.SelectedAgentOverrideBasicRules;
+                if (OverrideBasicRulesToggle.IsOn != desiredOverride)
+                {
+                    OverrideBasicRulesToggle.IsOn = desiredOverride;
+                }
+            }
+
+            UpdateSafePresetVisual();
         }
         finally
         {
+            _isSyncingAttachGuardToggle = false;
             _isSyncingAgentUi = false;
         }
     }
 
+    private void UpdateSafePresetVisual()
+    {
+        if (SafePresetBtn is null)
+        {
+            return;
+        }
+
+        bool isActive = ViewModel.IsSafePresetActiveForSelectedAgent;
+        SafePresetBtn.Background = App.GetThemeBrush(isActive ? "AllowedContainerBrush" : "SurfaceContainerBrush");
+        SafePresetBtn.BorderBrush = App.GetThemeBrush(isActive ? "AllowedBrush" : "OutlineBrush");
+        SafePresetBtn.Foreground = App.GetThemeBrush(isActive ? "OnAllowedContainerBrush" : "AegisTextBrush");
+    }
+
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainViewModel.SelectedWorkspaceGuardAttached))
+        if (e.PropertyName is nameof(MainViewModel.SelectedWorkspaceGuardAttached)
+            or nameof(MainViewModel.SelectedAgentOverrideBasicRules)
+            or nameof(MainViewModel.IsSafePresetActiveForSelectedAgent))
         {
             SyncGuardTogglesUi();
             return;
@@ -347,80 +328,134 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
 
     private async void OnWorkspaceAttachGuardToggled(object sender, RoutedEventArgs e)
     {
-        if (_isSyncingAgentUi || _isUpdatingWorkspaceGuard || ViewModel.SelectedWorkspace is null) return;
-        if (sender is not ToggleSwitch toggle || ViewModel.SelectedWorkspace.IsGuardAttached == toggle.IsOn)
+        if (_isSyncingAttachGuardToggle || _isSyncingAgentUi || ViewModel.SelectedWorkspace is null)
         {
             return;
         }
 
-        bool previousState = ViewModel.SelectedWorkspace.IsGuardAttached;
-        bool nextState = toggle.IsOn;
-        _isUpdatingWorkspaceGuard = true;
-        toggle.IsEnabled = false;
-        try
+        if (sender is not ToggleSwitch toggle)
         {
-            var (ok, _) = await ViewModel.SetSelectedWorkspaceGuardAttachedAsync(nextState);
-            if (!ok)
+            return;
+        }
+
+        var ws = ViewModel.SelectedWorkspace;
+        bool nextState = toggle.IsOn;
+
+        if (!nextState)
+        {
+            var ancestors = ViewModel.GetActiveGuardingAncestors(ws);
+            if (ancestors.Count > 0)
             {
-                _isSyncingAgentUi = true;
+                // Snap back to ON immediately (zero flicker, no IPC sent yet) while confirming.
+                _isSyncingAttachGuardToggle = true;
                 try
                 {
-                    toggle.IsOn = previousState;
+                    toggle.IsOn = true;
                 }
                 finally
                 {
-                    _isSyncingAgentUi = false;
+                    _isSyncingAttachGuardToggle = false;
                 }
+
+                var parentChain = string.Join(" -> ", ancestors.Select(a => a.Name));
+                var dialog = new ContentDialog
+                {
+                    Title = "Parent Folder Guard Is Active",
+                    Content = $"Attach Guard is active on '{ws.Name}' because parent folder(s) '{parentChain}' have Attach Guard turned ON. Turn OFF Attach Guard on the parent folder(s) as well?",
+                    PrimaryButtonText = "Turn Off Parent Guard",
+                    CloseButtonText = "Cancel",
+                    DefaultButton = ContentDialogButton.Close,
+                    XamlRoot = XamlRoot,
+                    RequestedTheme = App.EffectiveTheme
+                };
+
+                var result = await dialog.ShowAsync();
+                if (result != ContentDialogResult.Primary)
+                {
+                    return;
+                }
+
+                try
+                {
+                    var (ok, _) = await ViewModel.SetWorkspaceGuardAttachedAsync(
+                        ws,
+                        attached: false,
+                        disableGuardingAncestors: true);
+                    if (!ok)
+                    {
+                        SyncGuardTogglesUi();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AegisClientLogger.Warn("ProjectsRulesPage", "Failed disabling guarding parent Attach Guard.", ex);
+                    SyncGuardTogglesUi();
+                    ViewModel.ReportNonFatalError($"Failed toggling Attach Guard: {ex.Message}");
+                }
+
+                return;
+            }
+
+            if (!ws.IsGuardAttached)
+            {
+                return;
+            }
+
+            try
+            {
+                var (ok, _) = await ViewModel.SetWorkspaceGuardAttachedAsync(
+                    ws,
+                    attached: false,
+                    disableGuardingAncestors: false);
+                if (!ok)
+                {
+                    SyncGuardTogglesUi();
+                }
+            }
+            catch (Exception ex)
+            {
+                AegisClientLogger.Warn("ProjectsRulesPage", "Failed toggling workspace Attach Guard OFF.", ex);
+                SyncGuardTogglesUi();
+                ViewModel.ReportNonFatalError($"Failed toggling Attach Guard: {ex.Message}");
+            }
+
+            return;
+        }
+
+        if (ws.IsGuardAttached)
+        {
+            return;
+        }
+
+        try
+        {
+            var (ok, _) = await ViewModel.SetWorkspaceGuardAttachedAsync(
+                ws,
+                attached: true,
+                disableGuardingAncestors: false);
+            if (!ok)
+            {
+                SyncGuardTogglesUi();
             }
         }
         catch (Exception ex)
         {
-            AegisClientLogger.Warn("ProjectsRulesPage", "Failed toggling workspace Attach Guard.", ex);
-            _isSyncingAgentUi = true;
-            try
-            {
-                toggle.IsOn = previousState;
-            }
-            finally
-            {
-                _isSyncingAgentUi = false;
-            }
+            AegisClientLogger.Warn("ProjectsRulesPage", "Failed toggling workspace Attach Guard ON.", ex);
+            SyncGuardTogglesUi();
             ViewModel.ReportNonFatalError($"Failed toggling Attach Guard: {ex.Message}");
         }
-        finally
-        {
-            _isUpdatingWorkspaceGuard = false;
-            toggle.IsEnabled = true;
-            SyncGuardTogglesUi();
-        }
     }
 
-    private async void OnBasicRuleAllowClick(object sender, RoutedEventArgs e)
+    private void OnBasicRuleAllowClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: ToolPermission perm } btn) return;
-        btn.IsEnabled = false;
-        try
-        {
-            await ViewModel.SetBasicRuleDecisionAsync(perm, PolicyRuleDecision.Allow);
-        }
-        finally
-        {
-            btn.IsEnabled = true;
-        }
+        if (sender is not Button { Tag: ToolPermission perm }) return;
+        _ = ViewModel.SetBasicRuleDecisionAsync(perm, PolicyRuleDecision.Allow);
     }
 
-    private async void OnBasicRuleBlockClick(object sender, RoutedEventArgs e)
+    private void OnBasicRuleBlockClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: ToolPermission perm } btn) return;
-        btn.IsEnabled = false;
-        try
-        {
-            await ViewModel.SetBasicRuleDecisionAsync(perm, PolicyRuleDecision.Block);
-        }
-        finally
-        {
-            btn.IsEnabled = true;
-        }
+        if (sender is not Button { Tag: ToolPermission perm }) return;
+        _ = ViewModel.SetBasicRuleDecisionAsync(perm, PolicyRuleDecision.Block);
     }
 
     private async void OnConfigureLiveAgentClick(object sender, RoutedEventArgs e)
@@ -444,52 +479,64 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
 
     private async void OnAttachGuardToggled(object sender, RoutedEventArgs e)
     {
-        if (_isSyncingAgentUi || _isUpdatingAgentGuard || ViewModel.SelectedAgent is null) return;
+        if (_isSyncingAgentUi || ViewModel.SelectedAgent is null) return;
         if (sender is not ToggleSwitch toggle || ViewModel.SelectedAgent.GuardAttached == toggle.IsOn)
         {
             return;
         }
 
-        bool previousState = ViewModel.SelectedAgent.GuardAttached;
         bool nextState = toggle.IsOn;
-        _isUpdatingAgentGuard = true;
-        toggle.IsEnabled = false;
         try
         {
             var (ok, _) = await ViewModel.SetSelectedAgentGuardAttachedAsync(nextState);
             if (!ok)
             {
-                _isSyncingAgentUi = true;
-                try
-                {
-                    toggle.IsOn = previousState;
-                }
-                finally
-                {
-                    _isSyncingAgentUi = false;
-                }
+                SyncGuardTogglesUi();
             }
         }
         catch (Exception ex)
         {
             AegisClientLogger.Warn("ProjectsRulesPage", "Failed toggling agent guard.", ex);
-            _isSyncingAgentUi = true;
-            try
-            {
-                toggle.IsOn = previousState;
-            }
-            finally
-            {
-                _isSyncingAgentUi = false;
-            }
+            SyncGuardTogglesUi();
             ViewModel.ReportNonFatalError($"Failed toggling agent guard: {ex.Message}");
         }
-        finally
+    }
+
+    private async void OnOverrideBasicRulesToggled(object sender, RoutedEventArgs e)
+    {
+        if (_isSyncingAgentUi || ViewModel.SelectedAgent is null) return;
+        if (sender is not ToggleSwitch toggle || ViewModel.SelectedAgent.OverrideBasicRules == toggle.IsOn)
         {
-            _isUpdatingAgentGuard = false;
-            toggle.IsEnabled = true;
-            SyncGuardTogglesUi();
+            return;
         }
+
+        bool nextState = toggle.IsOn;
+        try
+        {
+            var (ok, _) = await ViewModel.SetSelectedAgentOverrideBasicRulesAsync(nextState);
+            if (!ok)
+            {
+                SyncGuardTogglesUi();
+            }
+        }
+        catch (Exception ex)
+        {
+            AegisClientLogger.Warn("ProjectsRulesPage", "Failed toggling basic rules override.", ex);
+            SyncGuardTogglesUi();
+            ViewModel.ReportNonFatalError($"Failed toggling project Basic Rules override: {ex.Message}");
+        }
+    }
+
+    private void OnResetAgentBasicRulesClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.SelectedAgent is null) return;
+        _ = ViewModel.ResetSelectedAgentBasicRulesToProjectAsync();
+    }
+
+    private void OnApplySafePresetClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.SelectedAgent is null) return;
+        _ = ViewModel.ApplySafePresetToSelectedAgentAsync();
     }
 
     private async void OnDeleteAgentClick(object sender, RoutedEventArgs e)
@@ -575,87 +622,16 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
         StyleTab(TabShellRegexBtn, _activeTab == RuleTab.ShellRegex);
     }
 
-    private async void OnPolicyAllowClick(object sender, RoutedEventArgs e) => await SetPolicyDecisionSafeAsync(sender, PolicyRuleDecision.Allow);
-
-    private async void OnPolicyAskClick(object sender, RoutedEventArgs e) => await SetPolicyDecisionSafeAsync(sender, PolicyRuleDecision.Ask);
-
-    private async void OnPolicyBlockClick(object sender, RoutedEventArgs e) => await SetPolicyDecisionSafeAsync(sender, PolicyRuleDecision.Block);
-
-    private async System.Threading.Tasks.Task SetPolicyDecisionSafeAsync(object sender, PolicyRuleDecision decision)
+    private void OnPolicyAllowClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: ToolPermission perm } btn) return;
-        btn.IsEnabled = false;
-        try
-        {
-            await ViewModel.SetToolPermissionDecisionAsync(perm, decision);
-        }
-        catch (Exception ex)
-        {
-            AegisClientLogger.Warn("ProjectsRulesPage", "Failed updating tool permission decision.", ex);
-            ViewModel.ReportNonFatalError($"Failed updating tool rule: {ex.Message}");
-        }
-        finally
-        {
-            btn.IsEnabled = true;
-        }
+        if (sender is not Button { Tag: ToolPermission perm }) return;
+        _ = ViewModel.SetToolPermissionDecisionAsync(perm, PolicyRuleDecision.Allow);
     }
 
-    private async void OnRemoveToolPermissionClick(object sender, RoutedEventArgs e)
+    private void OnPolicyBlockClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: ToolPermission perm } btn) return;
-        btn.IsEnabled = false;
-        try
-        {
-            await ViewModel.RemoveToolPermissionAsync(perm);
-        }
-        catch (Exception ex)
-        {
-            AegisClientLogger.Warn("ProjectsRulesPage", "Failed removing tool permission.", ex);
-            ViewModel.ReportNonFatalError($"Failed removing tool permission: {ex.Message}");
-        }
-        finally
-        {
-            btn.IsEnabled = true;
-        }
-    }
-
-    private async void OnAddOrUpdateToolRuleClick(object sender, RoutedEventArgs e)
-    {
-        var btn = sender as Button;
-        if (btn is not null) btn.IsEnabled = false;
-        try
-        {
-            var decisionText = (NewToolDecisionCombo.SelectedItem as ComboBoxItem)?.Content as string;
-            var decision = decisionText switch
-            {
-                "Allow" => PolicyRuleDecision.Allow,
-                "Block" => PolicyRuleDecision.Block,
-                _ => PolicyRuleDecision.Ask
-            };
-
-            var (ok, error) = await ViewModel.TryAddOrUpdateToolPermissionAsync(NewToolNameBox.Text, NewToolScopeBox.Text, decision);
-            if (!ok)
-            {
-                ToolRuleErrorText.Text = error ?? "Invalid tool permission.";
-                ToolRuleErrorText.Visibility = Visibility.Visible;
-                return;
-            }
-
-            ToolRuleErrorText.Visibility = Visibility.Collapsed;
-            NewToolNameBox.Text = string.Empty;
-            NewToolScopeBox.Text = string.Empty;
-            _lastAutoFilledScope = null;
-        }
-        catch (Exception ex)
-        {
-            AegisClientLogger.Warn("ProjectsRulesPage", "Failed adding/updating tool rule.", ex);
-            ToolRuleErrorText.Text = ex.Message;
-            ToolRuleErrorText.Visibility = Visibility.Visible;
-        }
-        finally
-        {
-            if (btn is not null) btn.IsEnabled = true;
-        }
+        if (sender is not Button { Tag: ToolPermission perm }) return;
+        _ = ViewModel.SetToolPermissionDecisionAsync(perm, PolicyRuleDecision.Block);
     }
 
     private async void OnAddPathJailClick(object sender, RoutedEventArgs e)
@@ -842,23 +818,62 @@ public sealed partial class ProjectsRulesPage : Page, IBackNavigationHandler
         if (ViewModel.SelectedAgent is null) return;
         string candidate = RegexTestBox.Text ?? string.Empty;
         bool matched = false;
+        bool timedOut = false;
+        bool invalidPattern = false;
+        var timeout = TimeSpan.FromMilliseconds(150);
 
         foreach (var pattern in ViewModel.SelectedAgent.ShellRegexPatterns)
         {
+            if (string.IsNullOrWhiteSpace(pattern))
+            {
+                continue;
+            }
+
             try
             {
-                if (Regex.IsMatch(candidate, pattern, RegexOptions.IgnoreCase))
+                if (IsRegexMatchSafe(candidate, pattern, timeout))
                 {
                     matched = true;
                     break;
                 }
             }
-            catch (ArgumentException) { }
+            catch (RegexMatchTimeoutException)
+            {
+                timedOut = true;
+                break;
+            }
+            catch (ArgumentException)
+            {
+                invalidPattern = true;
+            }
         }
 
-        RegexTestResultBadge.Background = App.GetThemeBrush(matched ? "BlockedContainerBrush" : "AllowedContainerBrush");
-        RegexTestResultBadge.BorderBrush = App.GetThemeBrush(matched ? "BlockedBorderBrush" : "AegisBorderBrush");
-        RegexTestResultText.Foreground = App.GetThemeBrush(matched ? "OnBlockedContainerBrush" : "OnAllowedContainerBrush");
-        RegexTestResultText.Text = matched ? "MATCHED (AUTO-BLOCK)" : "NO BLOCK MATCH";
+        bool isDangerBadge = matched || timedOut || invalidPattern;
+        RegexTestResultBadge.Background = App.GetThemeBrush(isDangerBadge ? "BlockedContainerBrush" : "AllowedContainerBrush");
+        RegexTestResultBadge.BorderBrush = App.GetThemeBrush(isDangerBadge ? "BlockedBorderBrush" : "AegisBorderBrush");
+        RegexTestResultText.Foreground = App.GetThemeBrush(isDangerBadge ? "OnBlockedContainerBrush" : "OnAllowedContainerBrush");
+        RegexTestResultText.Text = matched
+            ? "MATCHED (AUTO-BLOCK)"
+            : timedOut
+                ? "REGEX TIMEOUT"
+                : invalidPattern
+                    ? "INVALID REGEX"
+                    : "NO BLOCK MATCH";
+    }
+
+    private static bool IsRegexMatchSafe(string input, string pattern, TimeSpan timeout)
+    {
+        try
+        {
+            return Regex.IsMatch(input, pattern, RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, timeout);
+        }
+        catch (NotSupportedException)
+        {
+            return Regex.IsMatch(input, pattern, RegexOptions.IgnoreCase, timeout);
+        }
+        catch (ArgumentException ex) when (ex.Message.Contains("NonBacktracking", StringComparison.OrdinalIgnoreCase))
+        {
+            return Regex.IsMatch(input, pattern, RegexOptions.IgnoreCase, timeout);
+        }
     }
 }

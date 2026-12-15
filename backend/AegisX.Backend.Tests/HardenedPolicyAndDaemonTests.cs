@@ -429,7 +429,8 @@ public sealed class HardenedPolicyAndDaemonTests
         var reg = await harness.WorkspacePolicy.RegisterWorkspaceAsync(new WorkspaceRegisterRequest(
             Name: "BillingWorker",
             Path: wsDir,
-            InitialAgentName: "Coder Agent"));
+            InitialAgentName: "Coder Agent",
+            AttachGuard: true));
         Assert.True(reg.Ok);
         Assert.NotNull(reg.Workspace);
         var wsId = reg.Workspace!.Id;
@@ -622,7 +623,8 @@ public sealed class HardenedPolicyAndDaemonTests
         var reg = await harness.WorkspacePolicy.RegisterWorkspaceAsync(new WorkspaceRegisterRequest(
             Name: "DefaultAgentProj",
             Path: wsDir,
-            InitialAgentName: "Coder Agent"));
+            InitialAgentName: "Coder Agent",
+            AttachGuard: true));
         Assert.True(reg.Ok);
         var agentId = reg.Workspace!.Agents[0].Id;
 
@@ -708,7 +710,8 @@ public sealed class HardenedPolicyAndDaemonTests
         var reg = await harness.WorkspacePolicy.RegisterWorkspaceAsync(new WorkspaceRegisterRequest(
             Name: "ConcurrentProj",
             Path: wsDir,
-            InitialAgentName: "Initial Agent"));
+            InitialAgentName: "Initial Agent",
+            AttachGuard: true));
         Assert.True(reg.Ok);
         var wsId = reg.Workspace!.Id;
         var initialAgentId = reg.Workspace.Agents[0].Id;

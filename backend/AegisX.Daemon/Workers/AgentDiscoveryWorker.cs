@@ -35,6 +35,23 @@ public sealed class AgentDiscoveryWorker : BackgroundService
     private readonly SemaphoreSlim _wakeSignal = new(0, 1);
 
     private int _subscribed;
+    private volatile bool _shuttingDown;
+
+    public void StopForShutdown()
+    {
+        _shuttingDown = true;
+        CancelAllPendingSpawns();
+        try
+        {
+            if (_wakeSignal.CurrentCount == 0)
+            {
+                _wakeSignal.Release();
+            }
+        }
+        catch
+        {
+        }
+    }
 
     public AgentDiscoveryWorker(
         IAgentDiscoveryService discoveryService,
@@ -66,12 +83,16 @@ public sealed class AgentDiscoveryWorker : BackgroundService
 
         try
         {
-            while (!stoppingToken.IsCancellationRequested)
+            while (!stoppingToken.IsCancellationRequested && !_shuttingDown)
             {
                 var interval = _cliExecutionGuard?.CurrentMode is CliExecutionMode.AskUser or CliExecutionMode.Block
                     ? ActiveGuardScanInterval
                     : IdleScanInterval;
                 await _wakeSignal.WaitAsync(interval, stoppingToken).ConfigureAwait(false);
+                if (_shuttingDown)
+                {
+                    break;
+                }
                 await RunDiscoveryPassAsync(stoppingToken).ConfigureAwait(false);
             }
         }
@@ -89,14 +110,27 @@ public sealed class AgentDiscoveryWorker : BackgroundService
 
     public async Task RunDiscoveryPassAsync(CancellationToken ct = default)
     {
+        if (_shuttingDown)
+        {
+            return;
+        }
+
         try
         {
             var snapshot = await _discoveryService.ScanAsync(ct).ConfigureAwait(false);
+            if (_shuttingDown)
+            {
+                return;
+            }
+
             if (_cliExecutionGuard is not null)
             {
                 await _cliExecutionGuard.EvaluateDiscoveredAgentsAsync(snapshot.Agents, ct).ConfigureAwait(false);
             }
-            await DrainDeltaQueueAsync(ct).ConfigureAwait(false);
+            if (!_shuttingDown)
+            {
+                await DrainDeltaQueueAsync(ct).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

@@ -5,19 +5,41 @@ using System.Runtime.InteropServices;
 namespace AegisX.Proxy;
 
 /// <summary>
-/// Manages a Windows Job Object configured with <c>JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE</c>
-/// so assigned child process trees terminate automatically when the host closes or crashes.
+/// Manages a Windows Job Object configured with <c>JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE</c>,
+/// bounded active process limit, and strict UI restrictions so wrapped MCP servers terminate
+/// automatically when the host exits and cannot escape via fork bombs or clipboard/UI shatter attacks.
 /// </summary>
 public sealed class JobObjectHost : IDisposable
 {
+    private const int JobObjectBasicUiRestrictions = 4;
     private const int JobObjectExtendedLimitInformation = 9;
+
+    private const uint JobObjectLimitActiveProcess = 0x00000008;
     private const uint JobObjectLimitKillOnJobClose = 0x00002000;
+
+    private const uint JobObjectUiLimitHandles = 0x00000001;
+    private const uint JobObjectUiLimitReadClipboard = 0x00000002;
+    private const uint JobObjectUiLimitWriteClipboard = 0x00000004;
+    private const uint JobObjectUiLimitSystemParameters = 0x00000008;
+    private const uint JobObjectUiLimitDesktop = 0x00000020;
+    private const uint JobObjectUiLimitExitWindows = 0x00000080;
+
+    private const uint DefaultUiRestrictionsMask =
+        JobObjectUiLimitHandles |
+        JobObjectUiLimitReadClipboard |
+        JobObjectUiLimitWriteClipboard |
+        JobObjectUiLimitSystemParameters |
+        JobObjectUiLimitDesktop |
+        JobObjectUiLimitExitWindows;
 
     private readonly object _sync = new();
     private IntPtr _jobHandle;
     private bool _disposed;
 
-    public JobObjectHost(string? jobName = null)
+    public JobObjectHost(
+        string? jobName = null,
+        int maxActiveProcesses = ProxyOptions.DefaultMaxActiveProcesses,
+        bool applyUiRestrictions = true)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -30,23 +52,74 @@ public sealed class JobObjectHost : IDisposable
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to create Windows Job Object.");
         }
 
-        var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        int cappedProcessLimit = Math.Max(1, maxActiveProcesses);
+        uint length = (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
+
+        var combinedInfo = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
         {
             BasicLimitInformation = new JOBOBJECT_BASIC_LIMIT_INFORMATION
             {
-                LimitFlags = JobObjectLimitKillOnJobClose
+                LimitFlags = JobObjectLimitKillOnJobClose | JobObjectLimitActiveProcess,
+                ActiveProcessLimit = unchecked((uint)cappedProcessLimit)
             }
         };
 
-        uint length = (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
-        if (!SetInformationJobObject(_jobHandle, JobObjectExtendedLimitInformation, ref info, length))
+        if (SetInformationJobObject(_jobHandle, JobObjectExtendedLimitInformation, ref combinedInfo, length))
         {
-            int error = Marshal.GetLastWin32Error();
-            CloseHandle(_jobHandle);
-            _jobHandle = IntPtr.Zero;
-            throw new Win32Exception(error, "Failed to configure JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE on Job Object.");
+            ActiveProcessLimitApplied = true;
+        }
+        else
+        {
+            int combinedErr = Marshal.GetLastWin32Error();
+            var baselineInfo = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+            {
+                BasicLimitInformation = new JOBOBJECT_BASIC_LIMIT_INFORMATION
+                {
+                    LimitFlags = JobObjectLimitKillOnJobClose
+                }
+            };
+
+            if (!SetInformationJobObject(_jobHandle, JobObjectExtendedLimitInformation, ref baselineInfo, length))
+            {
+                int error = Marshal.GetLastWin32Error();
+                CloseHandle(_jobHandle);
+                _jobHandle = IntPtr.Zero;
+                throw new Win32Exception(error, "Failed to configure JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE on Job Object.");
+            }
+
+            NonFatalWarning = $"ActiveProcessLimit ({cappedProcessLimit}) could not be enforced (Win32 error {combinedErr}).";
+        }
+
+        if (applyUiRestrictions)
+        {
+            try
+            {
+                var uiRestrictions = new JOBOBJECT_BASIC_UI_RESTRICTIONS
+                {
+                    UIRestrictionsClass = DefaultUiRestrictionsMask
+                };
+                if (SetInformationJobObject(_jobHandle, JobObjectBasicUiRestrictions, ref uiRestrictions, (uint)Marshal.SizeOf<JOBOBJECT_BASIC_UI_RESTRICTIONS>()))
+                {
+                    UiRestrictionsApplied = true;
+                }
+                else
+                {
+                    int uiErr = Marshal.GetLastWin32Error();
+                    NonFatalWarning = string.IsNullOrEmpty(NonFatalWarning)
+                        ? $"UI restrictions could not be enforced (Win32 error {uiErr})."
+                        : $"{NonFatalWarning} UI restrictions Win32 error {uiErr}.";
+                }
+            }
+            catch (Exception ex)
+            {
+                NonFatalWarning = string.IsNullOrEmpty(NonFatalWarning) ? ex.Message : $"{NonFatalWarning} {ex.Message}";
+            }
         }
     }
+
+    public bool ActiveProcessLimitApplied { get; }
+    public bool UiRestrictionsApplied { get; }
+    public string? NonFatalWarning { get; }
 
     public bool IsDisposed
     {
@@ -114,6 +187,14 @@ public sealed class JobObjectHost : IDisposable
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetInformationJobObject(
+        IntPtr hJob,
+        int jobObjectInfoClass,
+        ref JOBOBJECT_BASIC_UI_RESTRICTIONS lpJobObjectInfo,
+        uint cbJobObjectInfoLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -154,5 +235,11 @@ public sealed class JobObjectHost : IDisposable
         public UIntPtr JobMemoryLimit;
         public UIntPtr PeakProcessMemoryUsed;
         public UIntPtr PeakJobMemoryUsed;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_BASIC_UI_RESTRICTIONS
+    {
+        public uint UIRestrictionsClass;
     }
 }

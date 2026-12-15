@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AegisX.Daemon.Configuration;
@@ -11,9 +12,19 @@ namespace AegisX.Daemon.Services;
 
 public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposable
 {
+    private sealed class PendingWorkspaceSync
+    {
+        public readonly object Gate = new();
+        public CancellationTokenSource Cts = new();
+        public Task ActiveTask = Task.CompletedTask;
+    }
+
     private static readonly JsonSerializerOptions SnippetJsonOptions = new() { WriteIndented = true };
 
     private readonly SemaphoreSlim _mutationLock = new(1, 1);
+    private readonly ConcurrentDictionary<string, PendingWorkspaceSync> _pendingWorkspaceSyncs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<int, string> _liveAgentPidToWorkspace = new();
+    private readonly CancellationTokenSource _disposeCts = new();
     private readonly IWorkspaceGuardrailStore _guardrailStore;
     private readonly ITelemetryRepository _telemetryRepository;
     private readonly ISessionApprovalRepository _sessionApprovals;
@@ -32,6 +43,7 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
     private readonly ICliExecutionGuardService? _cliExecutionGuard;
     private readonly IWorkspaceOsGuard? _osGuard;
     private readonly IAgentShimService? _agentShimService;
+    private readonly LocalStateSecurityService? _localStateSecurity;
 
     public WorkspacePolicyService(
         IWorkspaceGuardrailStore guardrailStore,
@@ -51,7 +63,8 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         ICliExecutionGuardService? cliExecutionGuard = null,
         WorkspaceClassFolderSyncService? classFolderSync = null,
         IWorkspaceOsGuard? osGuard = null,
-        IAgentShimService? agentShimService = null)
+        IAgentShimService? agentShimService = null,
+        LocalStateSecurityService? localStateSecurity = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _guardrailStore = guardrailStore ?? throw new ArgumentNullException(nameof(guardrailStore));
@@ -72,12 +85,21 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         _cliExecutionGuard = cliExecutionGuard;
         _osGuard = osGuard;
         _agentShimService = agentShimService;
+        _localStateSecurity = localStateSecurity;
+
+        if (_discoveryService is not null)
+        {
+            _discoveryService.AgentStarted += OnDiscoveryAgentStartedOrUpdated;
+            _discoveryService.AgentUpdated += OnDiscoveryAgentUpdated;
+            _discoveryService.AgentExited += OnDiscoveryAgentExited;
+        }
     }
 
     public async Task<StateSnapshotDto> GetStateSnapshotAsync(CancellationToken ct = default)
     {
         var now = DateTimeOffset.UtcNow;
         var workspaces = _guardrailStore.LoadAllWorkspaces();
+        WorkspacePathHierarchy.ApplyHierarchyMetadata(workspaces);
         var activeProxies = await _proxyLifecycle.ListActiveProxiesAsync(ct).ConfigureAwait(false);
         var activeAgentIds = activeProxies.Select(p => p.AgentId).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -97,7 +119,7 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
 
         var kpis = new DashboardKpisDto(
             GuardedFolders: workspaces.Count,
-            ActiveGuardedProjects: workspaces.Count(w => w.IsGuardAttached),
+            ActiveGuardedProjects: workspaces.Count(w => w.EffectiveGuardAttached),
             ActiveAgents: activeProxies.Count,
             Allowed24h: allowed24h,
             Blocked24h: blocked24h);
@@ -123,21 +145,22 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var trimmedName = (request.Name ?? string.Empty).Trim();
-        var trimmedPath = (request.Path ?? string.Empty).Trim();
+        var trimmedPath = NormalizeFolderPathInput(request.Path);
         var trimmedAgent = (request.InitialAgentName ?? string.Empty).Trim();
-
-        if (string.IsNullOrEmpty(trimmedName))
-        {
-            return new WorkspaceMutationResponse(false, Error: "Project name is required.");
-        }
 
         if (string.IsNullOrEmpty(trimmedPath) || string.Equals(trimmedPath, @"C:\Projects\", StringComparison.OrdinalIgnoreCase))
         {
-            return new WorkspaceMutationResponse(
-                false,
-                Error: @"Enter a valid workspace directory path (e.g. C:\Projects\BillingWorker).");
+            return new WorkspaceMutationResponse(false, Error: "Folder doesn't exist.");
         }
+
+        if (!TryValidateExistingDirectory(trimmedPath, out var validatedPath, out var pathError))
+        {
+            return new WorkspaceMutationResponse(false, Error: pathError);
+        }
+
+        var trimmedName = !string.IsNullOrWhiteSpace(request.Name)
+            ? request.Name.Trim()
+            : DeriveWorkspaceNameFromPath(validatedPath);
 
         await _mutationLock.WaitAsync(ct).ConfigureAwait(false);
         string? createdWorkspaceId = null;
@@ -145,7 +168,7 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         string? createdWorkspacePath = null;
         try
         {
-            var canonicalPath = CanonicalizeWorkspacePath(trimmedPath);
+            var canonicalPath = CanonicalizeWorkspacePath(validatedPath);
             createdWorkspacePath = canonicalPath;
             var normalizedCandidate = PolicyEngine.NormalizeWindowsPath(canonicalPath);
             var existing = _guardrailStore.LoadAllWorkspaces();
@@ -156,20 +179,43 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
 
             var wsId = $"ws-{Guid.NewGuid():N}"[..15];
             var basicRules = ToolActionMapper.CreateDefaultBasicRules();
+            bool attachGuard = request.AttachGuard;
+            bool applySafePreset = request.ApplySafePreset || attachGuard;
             var workspace = new ProjectWorkspace
             {
                 Id = wsId,
                 Name = trimmedName,
                 Path = canonicalPath,
                 FutureAccessToken = request.FutureAccessToken,
-                IsGuardAttached = true,
+                IsGuardAttached = attachGuard,
                 BasicRules = basicRules
             };
 
             AgentConfig? defaultAgent = null;
             if (!string.IsNullOrEmpty(trimmedAgent))
             {
-                defaultAgent = CreateDefaultAgent(wsId, trimmedName, canonicalPath, trimmedAgent, guardEnabled: true, basicRules);
+                defaultAgent = CreateDefaultAgent(wsId, trimmedName, canonicalPath, trimmedAgent, guardEnabled: attachGuard, basicRules);
+                if (applySafePreset)
+                {
+                    defaultAgent.OverrideBasicRules = false;
+                    defaultAgent.Permissions.Clear();
+                    foreach (var basic in ToolActionMapper.NormalizeBasicRules(basicRules))
+                    {
+                        defaultAgent.Permissions.Add(new ToolPermission
+                        {
+                            Tool = basic.Tool,
+                            Scope = basic.Scope,
+                            Decision = basic.Decision,
+                            IsCustomized = false
+                        });
+                    }
+
+                    foreach (var cmd in ToolActionMapper.CreateSafePresetAgentCommandRules())
+                    {
+                        defaultAgent.Permissions.Add(cmd);
+                    }
+                }
+
                 workspace.Agents.Add(defaultAgent);
                 createdAgentId = defaultAgent.Id;
             }
@@ -181,11 +227,13 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
             {
                 await _boundaryRepository.UpsertWorkspaceAsync(workspace, ct).ConfigureAwait(false);
             }
-            _classFolderSync?.SyncWorkspace(workspace);
-            await SyncOsGuardBoundedAsync(workspace, ct).ConfigureAwait(false);
+            var allWorkspaces = LoadWorkspacesWithHierarchy();
+            var wsWithHierarchy = FindWorkspaceById(allWorkspaces, workspace.Id) ?? workspace;
+            _classFolderSync?.SyncWorkspace(wsWithHierarchy);
+            await SyncOsGuardHierarchyBoundedAsync(allWorkspaces, wsWithHierarchy, ct).ConfigureAwait(false);
             TriggerShimSyncInBackground();
-            var wrappedPaths = _mcpWrapper?.WrapProjectConfigs(workspace, defaultAgent);
-            await NotifyRulesChangedAsync(workspace, ct).ConfigureAwait(false);
+            var wrappedPaths = _mcpWrapper?.WrapProjectConfigs(wsWithHierarchy, defaultAgent);
+            await NotifyRulesChangedAsync(wsWithHierarchy, ct, allWorkspaces).ConfigureAwait(false);
             _logger.LogInformation(
                 "Registered workspace {WorkspaceId} ({WorkspaceName}) at {WorkspacePath} (Agents={AgentCount}).",
                 wsId,
@@ -202,11 +250,11 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
                 ProjectName = trimmedName,
                 WorkspacePath = canonicalPath
             };
-            var snippet = BuildMcpConfigSnippet(workspace, effectiveAgent, targetCommand: null, targetArgs: null);
+            var snippet = BuildMcpConfigSnippet(wsWithHierarchy, effectiveAgent, targetCommand: null, targetArgs: null);
             createdWorkspaceId = null;
             return new WorkspaceMutationResponse(
                 true,
-                Workspace: workspace.ToDto(),
+                Workspace: wsWithHierarchy.ToDto(),
                 McpConfig: snippet,
                 WrappedConfigPaths: wrappedPaths);
         }
@@ -262,12 +310,14 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
                     await _boundaryRepository.UpsertWorkspaceAsync(match, ct).ConfigureAwait(false);
                 }
 
-                _classFolderSync?.SyncWorkspace(match);
-                await SyncOsGuardBoundedAsync(match, ct).ConfigureAwait(false);
+                var allWorkspaces = LoadWorkspacesWithHierarchy();
+                var matchWithHierarchy = FindWorkspaceById(allWorkspaces, match.Id) ?? match;
+                _classFolderSync?.SyncWorkspace(matchWithHierarchy);
+                await SyncOsGuardHierarchyBoundedAsync(allWorkspaces, matchWithHierarchy, ct).ConfigureAwait(false);
                 TriggerShimSyncInBackground();
-                var primaryAgent = match.Agents.FirstOrDefault();
-                var wrappedPaths = _mcpWrapper?.WrapProjectConfigs(match, primaryAgent);
-                await NotifyRulesChangedAsync(match, ct).ConfigureAwait(false);
+                var primaryAgent = matchWithHierarchy.Agents.FirstOrDefault();
+                var wrappedPaths = _mcpWrapper?.WrapProjectConfigs(matchWithHierarchy, primaryAgent);
+                await NotifyRulesChangedAsync(matchWithHierarchy, ct, allWorkspaces).ConfigureAwait(false);
 
                 var effectiveAgent = primaryAgent ?? new AgentConfig
                 {
@@ -278,10 +328,10 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
                     ProjectName = match.Name,
                     WorkspacePath = match.Path
                 };
-                var snippet = BuildMcpConfigSnippet(match, effectiveAgent, targetCommand: null, targetArgs: null);
+                var snippet = BuildMcpConfigSnippet(matchWithHierarchy, effectiveAgent, targetCommand: null, targetArgs: null);
                 return new WorkspaceMutationResponse(
                     true,
-                    Workspace: match.ToDto(),
+                    Workspace: matchWithHierarchy.ToDto(),
                     McpConfig: snippet,
                     WrappedConfigPaths: wrappedPaths);
             }
@@ -304,7 +354,9 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
                 Name: derivedName,
                 Path: canonicalPath,
                 InitialAgentName: (request.InitialAgentName ?? string.Empty).Trim(),
-                FutureAccessToken: request.FutureAccessToken),
+                FutureAccessToken: request.FutureAccessToken,
+                AttachGuard: true,
+                ApplySafePreset: true),
             ct).ConfigureAwait(false);
     }
 
@@ -467,6 +519,14 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
                 return new IpcAckResponse(true, $"Workspace '{request.WorkspaceId}' already removed.");
             }
 
+            var preDeleteWorkspaces = LoadWorkspacesWithHierarchy();
+            var remainingRelated = preDeleteWorkspaces
+                .Where(w => !string.Equals(w.Id, workspace.Id, StringComparison.OrdinalIgnoreCase) &&
+                            (WorkspacePathHierarchy.IsStrictAncestorPath(w.Path, workspace.Path) ||
+                             WorkspacePathHierarchy.IsStrictAncestorPath(workspace.Path, w.Path)))
+                .OrderBy(w => WorkspacePathHierarchy.NormalizeComparablePath(w.Path).Length)
+                .ToList();
+
             _guardrailStore.DeleteWorkspace(workspace.Id);
             if (_boundaryRepository is not null)
             {
@@ -474,9 +534,15 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
             }
             _mcpWrapper?.UnwrapOrRestoreProjectConfigs(workspace);
             _classFolderSync?.RemoveWorkspaceClassFolder(workspace);
-            _classFolderSync?.SyncGlobalAgyHookState(_guardrailStore.LoadAllWorkspaces());
+            var postDeleteWorkspaces = LoadWorkspacesWithHierarchy();
+            _classFolderSync?.SyncGlobalAgyHookState(postDeleteWorkspaces);
             await ClearOsGuardBoundedAsync(workspace.Path, ct).ConfigureAwait(false);
-            await NotifyRulesChangedAsync(updatedWorkspace: null, ct).ConfigureAwait(false);
+            if (remainingRelated.Count > 0 && _osGuard is not null)
+            {
+                var remainingIds = remainingRelated.Select(r => r.Id).ToList();
+                await SyncOsGuardTreeIdsBoundedAsync(postDeleteWorkspaces, remainingIds, ct).ConfigureAwait(false);
+            }
+            await NotifyRulesChangedAsync(updatedWorkspace: null, ct, postDeleteWorkspaces).ConfigureAwait(false);
 
             foreach (var agent in workspace.Agents)
             {
@@ -518,6 +584,7 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
             request.WorkspaceId,
             request.Enabled,
             propagateToAgents: true,
+            disableGuardingAncestors: false,
             ct).ConfigureAwait(false);
 
         return new IpcAckResponse(
@@ -534,6 +601,7 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
             request.WorkspaceId,
             request.IsGuardAttached,
             propagateToAgents: false,
+            disableGuardingAncestors: request.DisableGuardingAncestors,
             ct);
     }
 
@@ -541,6 +609,7 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         string? workspaceId,
         bool attached,
         bool propagateToAgents,
+        bool disableGuardingAncestors,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(workspaceId))
@@ -551,47 +620,85 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         await _mutationLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var workspace = _guardrailStore.GetWorkspace(workspaceId);
+            var allWorkspaces = LoadWorkspacesWithHierarchy();
+            var workspace = FindWorkspaceById(allWorkspaces, workspaceId);
             if (workspace is null)
             {
                 return new WorkspaceMutationResponse(false, Error: $"Workspace '{workspaceId}' not found.");
             }
 
-            workspace.IsGuardAttached = attached;
-            if (propagateToAgents)
+            var workspacesToMutate = new List<ProjectWorkspace>();
+            if (!attached && disableGuardingAncestors)
             {
-                foreach (var agent in workspace.Agents)
+                var guardingAncestors = WorkspacePathHierarchy.GetStrictAncestors(allWorkspaces, workspace.Path)
+                    .Where(a => a.IsGuardAttached)
+                    .ToList();
+                workspacesToMutate.AddRange(guardingAncestors);
+            }
+            workspacesToMutate.Add(workspace);
+
+            var changed = new List<ProjectWorkspace>();
+            foreach (var target in workspacesToMutate)
+            {
+                bool targetChanged = target.IsGuardAttached != attached ||
+                    (propagateToAgents && target.Agents.Any(a => a.GuardAttached != attached));
+                if (!targetChanged)
                 {
-                    agent.GuardAttached = attached;
+                    continue;
                 }
-            }
-            _guardrailStore.SaveWorkspace(workspace);
-            if (_boundaryRepository is not null)
-            {
-                await _boundaryRepository.UpsertWorkspaceAsync(workspace, ct).ConfigureAwait(false);
+
+                target.IsGuardAttached = attached;
+                if (propagateToAgents)
+                {
+                    foreach (var agent in target.Agents)
+                    {
+                        agent.GuardAttached = attached;
+                    }
+                }
+
+                _guardrailStore.SaveWorkspace(target);
+                if (_boundaryRepository is not null)
+                {
+                    await _boundaryRepository.UpsertWorkspaceAsync(target, ct).ConfigureAwait(false);
+                }
+
+                changed.Add(target);
             }
 
-            if (attached)
+            var refreshedWorkspaces = LoadWorkspacesWithHierarchy();
+            var refreshedTarget = FindWorkspaceById(refreshedWorkspaces, workspace.Id) ?? workspace;
+            var updatedDto = refreshedTarget.ToDto();
+
+            if (changed.Count == 0)
             {
-                var primary = workspace.Agents.FirstOrDefault(a => a.GuardAttached) ?? workspace.Agents.FirstOrDefault();
-                _ = _mcpWrapper?.WrapProjectConfigs(workspace, primary);
-            }
-            else
-            {
-                _mcpWrapper?.UnwrapOrRestoreProjectConfigs(workspace);
+                return new WorkspaceMutationResponse(true, Workspace: updatedDto);
             }
 
-            _classFolderSync?.SyncWorkspace(workspace);
-            _classFolderSync?.SyncGlobalAgyHookState(_guardrailStore.LoadAllWorkspaces());
-            await SyncOsGuardBoundedAsync(workspace, ct).ConfigureAwait(false);
-            if (attached)
-            {
-                TriggerShimSyncInBackground();
-            }
-            await NotifyRulesChangedAsync(workspace, ct).ConfigureAwait(false);
-            _logger.LogInformation("Set workspace {WorkspaceId} Attach Guard to {Attached}.", workspace.Id, attached);
+            _ruleCache?.ReloadFromStore();
 
-            return new WorkspaceMutationResponse(true, Workspace: workspace.ToDto());
+            // Trigger coalesced top-down sync from the top-most mutated workspace (syncs ancestors + descendants top-down).
+            var topMost = workspacesToMutate
+                .OrderBy(w => WorkspacePathHierarchy.NormalizeComparablePath(w.Path).Length)
+                .First();
+            EnqueueWorkspaceSync(topMost.Id);
+
+            var broadcastTargets = refreshedWorkspaces
+                .Where(w => changed.Any(c => string.Equals(c.Id, w.Id, StringComparison.OrdinalIgnoreCase)) ||
+                            WorkspacePathHierarchy.IsStrictAncestorPath(topMost.Path, w.Path))
+                .ToList();
+            foreach (var affected in broadcastTargets)
+            {
+                _ = BroadcastProjectRulesUpdatedAsync(affected.ToDto());
+            }
+
+            _logger.LogInformation(
+                "Set workspace {WorkspaceId} Attach Guard to {Attached} (DisableGuardingAncestors={DisableAncestors}, MutatedCount={MutatedCount}).",
+                workspace.Id,
+                attached,
+                disableGuardingAncestors,
+                changed.Count);
+
+            return new WorkspaceMutationResponse(true, Workspace: updatedDto);
         }
         finally
         {
@@ -632,26 +739,58 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
                 .ToList();
 
             var normalizedBasicRules = ToolActionMapper.NormalizeBasicRules(incoming);
+            var existingBasicRules = ToolActionMapper.NormalizeBasicRules(workspace.BasicRules);
+            var basicDecisionByTool = normalizedBasicRules.ToDictionary(
+                r => r.Tool,
+                r => r.Decision,
+                StringComparer.OrdinalIgnoreCase);
+
+            bool basicListUnchanged =
+                existingBasicRules.Count == normalizedBasicRules.Count &&
+                existingBasicRules.Zip(normalizedBasicRules).All(pair =>
+                    string.Equals(pair.First.Tool, pair.Second.Tool, StringComparison.OrdinalIgnoreCase) &&
+                    pair.First.Decision == pair.Second.Decision &&
+                    string.Equals(pair.First.Scope, pair.Second.Scope, StringComparison.Ordinal));
+
+            bool agentRulesAlreadySynced = workspace.Agents.All(agent =>
+                agent.OverrideBasicRules ||
+                agent.Permissions.All(perm =>
+                {
+                    var canonical = ToolActionMapper.NormalizeTool(perm.Tool);
+                    if (!ToolActionMapper.IsBasicRuleTool(canonical))
+                    {
+                        return true;
+                    }
+
+                    return !perm.IsCustomized &&
+                           (!basicDecisionByTool.TryGetValue(canonical, out var targetDecision) ||
+                            (string.Equals(perm.Tool, canonical, StringComparison.Ordinal) && perm.Decision == targetDecision));
+                }));
+
+            if (basicListUnchanged && agentRulesAlreadySynced)
+            {
+                return new WorkspaceMutationResponse(true, Workspace: workspace.ToDto());
+            }
+
             workspace.BasicRules.Clear();
             foreach (var rule in normalizedBasicRules)
             {
                 workspace.BasicRules.Add(rule);
             }
 
-            // Sync BasicRules -> non-customized matching permissions across configured agents.
-            var basicDecisionByTool = normalizedBasicRules.ToDictionary(
-                r => r.Tool,
-                r => r.Decision,
-                StringComparer.OrdinalIgnoreCase);
-
+            // Sync BasicRules -> non-overridden agents cleanly, clearing any stale IsCustomized flags.
             foreach (var agent in workspace.Agents)
             {
+                if (agent.OverrideBasicRules)
+                {
+                    continue;
+                }
+
                 for (int i = 0; i < agent.Permissions.Count; i++)
                 {
                     var perm = agent.Permissions[i];
                     var canonical = ToolActionMapper.NormalizeTool(perm.Tool);
                     if (ToolActionMapper.IsBasicRuleTool(canonical) &&
-                        !perm.IsCustomized &&
                         basicDecisionByTool.TryGetValue(canonical, out var updatedDecision))
                     {
                         if (!string.Equals(perm.Tool, canonical, StringComparison.Ordinal))
@@ -667,6 +806,7 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
                         else
                         {
                             perm.Decision = updatedDecision;
+                            perm.IsCustomized = false;
                         }
                     }
                 }
@@ -678,13 +818,15 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
                 await _boundaryRepository.UpsertWorkspaceAsync(workspace, ct).ConfigureAwait(false);
             }
 
-            _classFolderSync?.SyncWorkspace(workspace);
-            _classFolderSync?.SyncGlobalAgyHookState(_guardrailStore.LoadAllWorkspaces());
-            await SyncOsGuardBoundedAsync(workspace, ct).ConfigureAwait(false);
-            await NotifyRulesChangedAsync(workspace, ct).ConfigureAwait(false);
+            _ruleCache?.ReloadFromStore();
+            var allWorkspaces = LoadWorkspacesWithHierarchy();
+            var wsWithHierarchy = FindWorkspaceById(allWorkspaces, workspace.Id) ?? workspace;
+            var updatedDto = wsWithHierarchy.ToDto();
+            EnqueueWorkspaceSync(workspace.Id);
+            _ = BroadcastProjectRulesUpdatedAsync(updatedDto);
             _logger.LogInformation("Updated Basic Rules for workspace {WorkspaceId} ({WorkspaceName}).", workspace.Id, workspace.Name);
 
-            return new WorkspaceMutationResponse(true, Workspace: workspace.ToDto());
+            return new WorkspaceMutationResponse(true, Workspace: updatedDto);
         }
         finally
         {
@@ -726,6 +868,7 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
                 await _boundaryRepository.UpsertWorkspaceAsync(workspace, ct).ConfigureAwait(false);
             }
             _classFolderSync?.SyncWorkspace(workspace);
+            EnqueueWorkspaceSync(workspace.Id);
             await NotifyRulesChangedAsync(workspace, ct).ConfigureAwait(false);
 
             _logger.LogInformation("Added agent {AgentId} ({AgentName}) to workspace {WorkspaceId}.", agent.Id, agent.Name, workspace.Id);
@@ -770,6 +913,7 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
                 await _boundaryRepository.UpsertWorkspaceAsync(workspace, ct).ConfigureAwait(false);
             }
             _classFolderSync?.SyncWorkspace(workspace);
+            EnqueueWorkspaceSync(workspace.Id);
             await NotifyRulesChangedAsync(workspace, ct).ConfigureAwait(false);
 
             await _sessionApprovals.RevokeForAgentAsync(target.Id, ct).ConfigureAwait(false);
@@ -839,27 +983,96 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
             }
 
             var (workspace, agent) = found.Value;
+            bool wasOverriding = agent.OverrideBasicRules;
+            var previousAgentBasicByTool = agent.Permissions
+                .Where(p => ToolActionMapper.IsBasicRuleTool(p.Tool))
+                .ToDictionary(
+                    p => ToolActionMapper.NormalizeTool(p.Tool),
+                    p => ToolActionMapper.NormalizeBinaryDecision(p.Decision),
+                    StringComparer.OrdinalIgnoreCase);
 
             agent.GuardAttached = request.GuardAttached;
+            bool hasExplicitBasicCustomization = (request.Permissions ?? [])
+                .Any(p => ToolActionMapper.IsBasicRuleTool(ToolActionMapper.NormalizeTool(p.Tool)) && p.IsCustomized);
+            agent.OverrideBasicRules = request.OverrideBasicRules || hasExplicitBasicCustomization;
 
-            agent.Permissions.Clear();
-            var seenTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var normalizedBasicByTool = ToolActionMapper.NormalizeBasicRules(workspace.BasicRules)
+                .ToDictionary(r => r.Tool, r => r.Decision, StringComparer.OrdinalIgnoreCase);
+            var requestedByTool = new Dictionary<string, ToolPermissionDto>(StringComparer.OrdinalIgnoreCase);
             foreach (var perm in request.Permissions ?? [])
             {
                 var tool = ToolActionMapper.NormalizeTool(perm.Tool);
-                if (string.IsNullOrEmpty(tool) || !seenTools.Add(tool))
+                if (string.IsNullOrEmpty(tool))
                 {
                     continue;
                 }
 
-                var scope = string.IsNullOrWhiteSpace(perm.Scope) ? "Custom tool guardrail" : perm.Scope.Trim();
-                agent.Permissions.Add(new ToolPermission
+                requestedByTool[tool] = perm with
                 {
                     Tool = tool,
-                    Scope = scope,
-                    Decision = perm.Decision,
-                    IsCustomized = perm.IsCustomized
+                    Decision = ToolActionMapper.NormalizeBinaryDecision(perm.Decision)
+                };
+            }
+
+            var nextPermissions = new List<ToolPermission>(ToolActionMapper.BasicRuleTools.Count + ToolActionMapper.AgentCommandPresets.Count);
+            foreach (var basicTool in ToolActionMapper.BasicRuleTools)
+            {
+                if (agent.OverrideBasicRules)
+                {
+                    PolicyRuleDecision overrideDecision;
+                    if (requestedByTool.TryGetValue(basicTool, out var customBasic))
+                    {
+                        overrideDecision = ToolActionMapper.NormalizeBinaryDecision(customBasic.Decision);
+                    }
+                    else if (wasOverriding && previousAgentBasicByTool.TryGetValue(basicTool, out var existingCustom))
+                    {
+                        overrideDecision = existingCustom;
+                    }
+                    else
+                    {
+                        overrideDecision = normalizedBasicByTool.TryGetValue(basicTool, out var projDec)
+                            ? projDec
+                            : PolicyRuleDecision.Allow;
+                    }
+
+                    nextPermissions.Add(new ToolPermission
+                    {
+                        Tool = basicTool,
+                        Scope = ToolActionMapper.GetBasicRuleScope(basicTool),
+                        Decision = overrideDecision,
+                        IsCustomized = true
+                    });
+                }
+                else
+                {
+                    nextPermissions.Add(new ToolPermission
+                    {
+                        Tool = basicTool,
+                        Scope = ToolActionMapper.GetBasicRuleScope(basicTool),
+                        Decision = normalizedBasicByTool.TryGetValue(basicTool, out var dec) ? dec : PolicyRuleDecision.Allow,
+                        IsCustomized = false
+                    });
+                }
+            }
+
+            foreach (var preset in ToolActionMapper.AgentCommandPresets)
+            {
+                var dec = requestedByTool.TryGetValue(preset.Tool, out var reqPerm)
+                    ? ToolActionMapper.NormalizeBinaryDecision(reqPerm.Decision)
+                    : preset.DefaultDecision;
+                nextPermissions.Add(new ToolPermission
+                {
+                    Tool = preset.Tool,
+                    Scope = preset.Description,
+                    Decision = dec,
+                    IsCustomized = true
                 });
+            }
+
+            agent.Permissions.Clear();
+            foreach (var p in nextPermissions)
+            {
+                agent.Permissions.Add(p);
             }
 
             agent.PathJailPatterns.Clear();
@@ -884,8 +1097,14 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
             {
                 await _boundaryRepository.UpsertWorkspaceAsync(workspace, ct).ConfigureAwait(false);
             }
-            _classFolderSync?.SyncWorkspace(workspace);
-            await NotifyRulesChangedAsync(workspace, ct).ConfigureAwait(false);
+
+            _ruleCache?.ReloadFromStore();
+            EnqueueWorkspaceSync(workspace.Id);
+            var allForDto = LoadWorkspacesWithHierarchy();
+            var wsForDto = FindWorkspaceById(allForDto, workspace.Id) ?? workspace;
+            await Task.WhenAny(
+                BroadcastProjectRulesUpdatedAsync(wsForDto.ToDto()),
+                Task.Delay(150, CancellationToken.None)).ConfigureAwait(false);
             _logger.LogInformation("Updated guardrail rules for agent {AgentId} in workspace {WorkspaceId}.", agent.Id, workspace.Id);
 
             return new IpcAckResponse(true, $"Rules updated for agent '{agent.Name}'.");
@@ -896,11 +1115,108 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         }
     }
 
+    public async Task<WorkspaceMutationResponse> ApplySafePresetAsync(
+        AgentApplySafePresetRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (string.IsNullOrWhiteSpace(request.AgentId))
+        {
+            return new WorkspaceMutationResponse(false, Error: "AgentId is required.");
+        }
+
+        await _mutationLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var found = _guardrailStore.FindAgent(request.AgentId);
+            if (found is null)
+            {
+                return new WorkspaceMutationResponse(false, Error: $"Agent '{request.AgentId}' not found.");
+            }
+
+            var (workspace, agent) = found.Value;
+            var normalizedBasic = ToolActionMapper.NormalizeBasicRules(workspace.BasicRules);
+            bool needsOverride = normalizedBasic.Any(r => r.Decision != PolicyRuleDecision.Allow);
+
+            agent.OverrideBasicRules = needsOverride;
+            agent.Permissions.Clear();
+
+            foreach (var basic in normalizedBasic)
+            {
+                agent.Permissions.Add(new ToolPermission
+                {
+                    Tool = basic.Tool,
+                    Scope = basic.Scope,
+                    Decision = needsOverride ? PolicyRuleDecision.Allow : basic.Decision,
+                    IsCustomized = needsOverride
+                });
+            }
+
+            foreach (var cmd in ToolActionMapper.CreateSafePresetAgentCommandRules())
+            {
+                agent.Permissions.Add(cmd);
+            }
+
+            _guardrailStore.SaveWorkspace(workspace);
+            if (_boundaryRepository is not null)
+            {
+                await _boundaryRepository.UpsertWorkspaceAsync(workspace, ct).ConfigureAwait(false);
+            }
+
+            _ruleCache?.ReloadFromStore();
+            var allForSafeDto = LoadWorkspacesWithHierarchy();
+            var wsForSafeDto = FindWorkspaceById(allForSafeDto, workspace.Id) ?? workspace;
+            var updatedDto = wsForSafeDto.ToDto();
+            EnqueueWorkspaceSync(workspace.Id);
+            _ = BroadcastProjectRulesUpdatedAsync(updatedDto);
+            _logger.LogInformation("Applied Safe Preset for agent {AgentId} in workspace {WorkspaceId}.", agent.Id, workspace.Id);
+
+            return new WorkspaceMutationResponse(true, Workspace: updatedDto);
+        }
+        finally
+        {
+            _mutationLock.Release();
+        }
+    }
+
     private static readonly TimeSpan BoundedOsGuardWait = TimeSpan.FromMilliseconds(250);
 
-    private async Task SyncOsGuardBoundedAsync(ProjectWorkspace workspace, CancellationToken ct)
+    private List<ProjectWorkspace> LoadWorkspacesWithHierarchy()
     {
-        if (_osGuard is null)
+        var all = _guardrailStore.LoadAllWorkspaces().ToList();
+        WorkspacePathHierarchy.ApplyHierarchyMetadata(all);
+        return all;
+    }
+
+    private static ProjectWorkspace? FindWorkspaceById(IReadOnlyCollection<ProjectWorkspace> workspaces, string workspaceId) =>
+        workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.OrdinalIgnoreCase));
+
+    private async Task SyncOsGuardHierarchyBoundedAsync(
+        IReadOnlyCollection<ProjectWorkspace> allWorkspaces,
+        ProjectWorkspace workspace,
+        CancellationToken ct)
+    {
+        var affectedIds = new List<string>();
+        foreach (var anc in WorkspacePathHierarchy.GetStrictAncestors(allWorkspaces, workspace.Path))
+        {
+            affectedIds.Add(anc.Id);
+        }
+        affectedIds.Add(workspace.Id);
+        foreach (var desc in WorkspacePathHierarchy.GetStrictDescendants(allWorkspaces, workspace.Path))
+        {
+            affectedIds.Add(desc.Id);
+        }
+
+        await SyncOsGuardTreeIdsBoundedAsync(allWorkspaces, affectedIds, ct).ConfigureAwait(false);
+    }
+
+    private async Task SyncOsGuardTreeIdsBoundedAsync(
+        IReadOnlyCollection<ProjectWorkspace> allWorkspaces,
+        IReadOnlyCollection<string> targetWorkspaceIds,
+        CancellationToken ct)
+    {
+        if (_osGuard is null || targetWorkspaceIds.Count == 0)
         {
             return;
         }
@@ -908,7 +1224,7 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         // Wait briefly so small/test folders finish NTFS ACL updates inline before returning,
         // while multi-thousand-file folders finish asynchronously inside NtfsAgentGuardService
         // without causing 10s IPC timeouts in the desktop UI.
-        var syncTask = _osGuard.SyncWorkspaceAsync(workspace, CancellationToken.None);
+        var syncTask = _osGuard.SyncWorkspaceTreeAsync(allWorkspaces, targetWorkspaceIds, CancellationToken.None);
         var completed = await Task.WhenAny(syncTask, Task.Delay(BoundedOsGuardWait, ct)).ConfigureAwait(false);
         if (completed == syncTask)
         {
@@ -917,7 +1233,7 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         else
         {
             _ = syncTask.ContinueWith(
-                t => _logger.LogWarning(t.Exception, "Background NTFS ACL sync failed for workspace {WorkspaceId}.", workspace.Id),
+                t => _logger.LogWarning(t.Exception, "Background NTFS ACL hierarchy sync failed."),
                 CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
@@ -947,28 +1263,254 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         }
     }
 
+    private void EnqueueWorkspaceSync(string workspaceId)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceId) || _disposeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var entry = _pendingWorkspaceSyncs.GetOrAdd(workspaceId.Trim(), _ => new PendingWorkspaceSync());
+        lock (entry.Gate)
+        {
+            if (_disposeCts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            try
+            {
+                entry.Cts.Cancel();
+            }
+            catch
+            {
+            }
+
+            CancellationTokenSource nextCts;
+            try
+            {
+                nextCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+
+            var prevTask = entry.ActiveTask;
+            entry.Cts = nextCts;
+            entry.ActiveTask = RunCoalescedWorkspaceSyncAsync(workspaceId, prevTask, nextCts);
+        }
+    }
+
+    private async Task RunCoalescedWorkspaceSyncAsync(
+        string workspaceId,
+        Task previousTask,
+        CancellationTokenSource cts)
+    {
+        try
+        {
+            try
+            {
+                await previousTask.ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+
+            if (cts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var allWorkspaces = _guardrailStore.LoadAllWorkspaces().ToList();
+            WorkspacePathHierarchy.ApplyHierarchyMetadata(allWorkspaces);
+            var workspace = FindWorkspaceById(allWorkspaces, workspaceId);
+            if (workspace is not null)
+            {
+                var orderedAffected = new List<ProjectWorkspace>();
+                orderedAffected.AddRange(WorkspacePathHierarchy.GetStrictAncestors(allWorkspaces, workspace.Path));
+                orderedAffected.Add(workspace);
+                orderedAffected.AddRange(WorkspacePathHierarchy.GetStrictDescendants(allWorkspaces, workspace.Path));
+
+                var orderedTopDown = orderedAffected
+                    .GroupBy(w => w.Id, StringComparer.OrdinalIgnoreCase)
+                    .Select(g => g.First())
+                    .OrderBy(w => WorkspacePathHierarchy.NormalizeComparablePath(w.Path).Length)
+                    .ThenBy(w => w.Path, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                foreach (var ws in orderedTopDown)
+                {
+                    if (cts.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    if (ws.EffectiveGuardAttached)
+                    {
+                        var primary = ws.Agents.FirstOrDefault(a => a.GuardAttached) ?? ws.Agents.FirstOrDefault();
+                        _ = _mcpWrapper?.WrapProjectConfigs(ws, primary);
+                    }
+                    else
+                    {
+                        _mcpWrapper?.UnwrapOrRestoreProjectConfigs(ws);
+                    }
+
+                    _classFolderSync?.SyncWorkspace(ws);
+                }
+
+                if (cts.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (_osGuard is not null)
+                {
+                    var affectedIds = orderedTopDown.Select(w => w.Id).ToList();
+                    await _osGuard.SyncWorkspaceTreeAsync(allWorkspaces, affectedIds, cts.Token).ConfigureAwait(false);
+                }
+            }
+
+            if (cts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            _classFolderSync?.SyncGlobalAgyHookState(allWorkspaces);
+
+            if (_folderGuardWatcher is not null)
+            {
+                await _folderGuardWatcher.SyncWatchersAsync(cts.Token).ConfigureAwait(false);
+            }
+
+            if (_discoveryService is not null)
+            {
+                await _discoveryService.RefreshGuardedStateAsync(cts.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Background coalesced sync failed for workspace {WorkspaceId}.", workspaceId);
+        }
+    }
+
+    public async Task CancelAndDrainPendingWorkspaceSyncsAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            await _disposeCts.CancelAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+
+        var tasks = new List<Task>();
+        foreach (var entry in _pendingWorkspaceSyncs.Values)
+        {
+            lock (entry.Gate)
+            {
+                try
+                {
+                    entry.Cts.Cancel();
+                }
+                catch
+                {
+                }
+
+                if (!entry.ActiveTask.IsCompleted)
+                {
+                    tasks.Add(entry.ActiveTask);
+                }
+            }
+        }
+
+        if (tasks.Count > 0)
+        {
+            await Task.WhenAll(tasks).WaitAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    internal async Task FlushPendingWorkspaceSyncsAsync(CancellationToken ct = default)
+    {
+        var tasks = new List<Task>();
+        foreach (var entry in _pendingWorkspaceSyncs.Values)
+        {
+            lock (entry.Gate)
+            {
+                if (!entry.ActiveTask.IsCompleted)
+                {
+                    tasks.Add(entry.ActiveTask);
+                }
+            }
+        }
+
+        if (tasks.Count > 0)
+        {
+            await Task.WhenAll(tasks).WaitAsync(ct).ConfigureAwait(false);
+        }
+    }
+
     private void TriggerShimSyncInBackground()
     {
-        if (_agentShimService is null)
+        if (_agentShimService is null && _localStateSecurity is null)
         {
             return;
         }
 
         var shimService = _agentShimService;
+        var stateSecurity = _localStateSecurity;
+        var dbPath = _options.Storage.GetExpandedTelemetryDatabasePath();
+        var vaultDir = _options.Storage.GetExpandedVaultDirectory();
         _ = Task.Run(async () =>
         {
-            try
+            if (shimService is not null)
             {
-                await shimService.EnsureShimsSynchronizedAsync(CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    await shimService.EnsureShimsSynchronizedAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Background agent shim synchronization failed.");
+                }
             }
-            catch (Exception ex)
+
+            if (stateSecurity is not null)
             {
-                _logger.LogDebug(ex, "Background agent shim synchronization failed.");
+                try
+                {
+                    stateSecurity.ProtectSensitiveFiles(dbPath, null, vaultDir, CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Background sensitive file ACL refresh failed.");
+                }
             }
         });
     }
 
-    private async Task NotifyRulesChangedAsync(ProjectWorkspace? updatedWorkspace, CancellationToken ct)
+    private async Task BroadcastProjectRulesUpdatedAsync(WorkspaceDto updatedDto)
+    {
+        try
+        {
+            await _broadcaster.BroadcastAsync(
+                IpcMessageTypes.ProjectRulesUpdated,
+                new ProjectRulesUpdatedEvent(updatedDto, DateTimeOffset.UtcNow),
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Failed broadcasting project.rules.updated for workspace {WorkspaceId}.", updatedDto.Id);
+        }
+    }
+
+    private async Task NotifyRulesChangedAsync(
+        ProjectWorkspace? updatedWorkspace,
+        CancellationToken ct,
+        IReadOnlyCollection<ProjectWorkspace>? allWorkspacesWithHierarchy = null)
     {
         _ruleCache?.ReloadFromStore();
         if (_folderGuardWatcher is not null)
@@ -984,10 +1526,20 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         {
             try
             {
+                var hierarchy = allWorkspacesWithHierarchy ?? LoadWorkspacesWithHierarchy();
+                var withMeta = FindWorkspaceById(hierarchy, updatedWorkspace.Id) ?? updatedWorkspace;
                 await _broadcaster.BroadcastAsync(
                     IpcMessageTypes.ProjectRulesUpdated,
-                    new ProjectRulesUpdatedEvent(updatedWorkspace.ToDto(), DateTimeOffset.UtcNow),
+                    new ProjectRulesUpdatedEvent(withMeta.ToDto(), DateTimeOffset.UtcNow),
                     ct).ConfigureAwait(false);
+
+                foreach (var desc in WorkspacePathHierarchy.GetStrictDescendants(hierarchy, withMeta.Path))
+                {
+                    await _broadcaster.BroadcastAsync(
+                        IpcMessageTypes.ProjectRulesUpdated,
+                        new ProjectRulesUpdatedEvent(desc.ToDto(), DateTimeOffset.UtcNow),
+                        ct).ConfigureAwait(false);
+                }
             }
             catch (Exception ex)
             {
@@ -998,7 +1550,130 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
 
     public void Dispose()
     {
+        if (_discoveryService is not null)
+        {
+            _discoveryService.AgentStarted -= OnDiscoveryAgentStartedOrUpdated;
+            _discoveryService.AgentUpdated -= OnDiscoveryAgentUpdated;
+            _discoveryService.AgentExited -= OnDiscoveryAgentExited;
+        }
+
+        try
+        {
+            _disposeCts.Cancel();
+        }
+        catch
+        {
+        }
+
+        foreach (var entry in _pendingWorkspaceSyncs.Values)
+        {
+            lock (entry.Gate)
+            {
+                try
+                {
+                    entry.Cts.Cancel();
+                }
+                catch
+                {
+                }
+            }
+        }
+
         _mutationLock.Dispose();
+    }
+
+    private void OnDiscoveryAgentStartedOrUpdated(DetectedAgentDto dto) =>
+        HandleLiveAgentChange(dto, onlyIfWorkspaceChanged: false);
+
+    private void OnDiscoveryAgentUpdated(DetectedAgentDto dto) =>
+        HandleLiveAgentChange(dto, onlyIfWorkspaceChanged: true);
+
+    private void HandleLiveAgentChange(DetectedAgentDto dto, bool onlyIfWorkspaceChanged)
+    {
+        if (_disposeCts.IsCancellationRequested || dto.IsMcpServer)
+        {
+            return;
+        }
+
+        try
+        {
+            var allWorkspaces = LoadWorkspacesWithHierarchy();
+            var matchedWs = !string.IsNullOrWhiteSpace(dto.MatchedWorkspaceId)
+                ? FindWorkspaceById(allWorkspaces, dto.MatchedWorkspaceId)
+                : WorkspacePathHierarchy.ResolveMostSpecificWorkspace(
+                    allWorkspaces,
+                    !string.IsNullOrWhiteSpace(dto.ProjectPath) ? dto.ProjectPath : dto.WorkingDirectory);
+
+            _liveAgentPidToWorkspace.TryGetValue(dto.Pid, out var prevWsId);
+            if (matchedWs is not null)
+            {
+                _liveAgentPidToWorkspace[dto.Pid] = matchedWs.Id;
+            }
+            else
+            {
+                _liveAgentPidToWorkspace.TryRemove(dto.Pid, out _);
+            }
+
+            if (onlyIfWorkspaceChanged &&
+                string.Equals(prevWsId, matchedWs?.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(prevWsId) &&
+                !string.Equals(prevWsId, matchedWs?.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                var prevWs = FindWorkspaceById(allWorkspaces, prevWsId);
+                if (prevWs is { EffectiveGuardAttached: true } && prevWs.Agents.Any(a => a.OverrideBasicRules))
+                {
+                    EnqueueWorkspaceSync(prevWs.Id);
+                }
+            }
+
+            if (matchedWs is { EffectiveGuardAttached: true } && matchedWs.Agents.Any(a => a.OverrideBasicRules))
+            {
+                EnqueueWorkspaceSync(matchedWs.Id);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Live agent workspace re-sync failed for PID {Pid}.", dto.Pid);
+        }
+    }
+
+    private void OnDiscoveryAgentExited(AgentExitedEvent evt)
+    {
+        if (_disposeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_liveAgentPidToWorkspace.TryRemove(evt.Pid, out var prevWsId) &&
+                !string.IsNullOrWhiteSpace(prevWsId))
+            {
+                var allWorkspaces = LoadWorkspacesWithHierarchy();
+                var prevWs = FindWorkspaceById(allWorkspaces, prevWsId);
+                if (prevWs is { EffectiveGuardAttached: true } && prevWs.Agents.Any(a => a.OverrideBasicRules))
+                {
+                    EnqueueWorkspaceSync(prevWs.Id);
+                }
+                return;
+            }
+
+            foreach (var ws in LoadWorkspacesWithHierarchy())
+            {
+                if (ws.EffectiveGuardAttached && ws.Agents.Any(a => a.OverrideBasicRules))
+                {
+                    EnqueueWorkspaceSync(ws.Id);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Live agent exit workspace re-sync failed for PID {Pid}.", evt.Pid);
+        }
     }
 
     private McpWrapperConfigResponse BuildMcpConfigSnippet(
@@ -1206,6 +1881,75 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
         }
     }
 
+    private static string NormalizeFolderPathInput(string? rawPath)
+    {
+        var trimmed = (rawPath ?? string.Empty).Trim();
+        if (trimmed.Length >= 2 && trimmed.StartsWith('"') && trimmed.EndsWith('"'))
+        {
+            trimmed = trimmed[1..^1].Trim();
+        }
+
+        return trimmed;
+    }
+
+    private static bool TryValidateExistingDirectory(
+        string normalizedInput,
+        out string fullPath,
+        out string errorMessage)
+    {
+        fullPath = string.Empty;
+        errorMessage = "Folder doesn't exist.";
+
+        if (string.IsNullOrWhiteSpace(normalizedInput) ||
+            normalizedInput.IndexOfAny(Path.GetInvalidPathChars()) >= 0 ||
+            !Path.IsPathRooted(normalizedInput))
+        {
+            return false;
+        }
+
+        try
+        {
+            var resolved = Path.GetFullPath(normalizedInput);
+            if (File.Exists(resolved))
+            {
+                errorMessage = "Add a folder, not a file.";
+                return false;
+            }
+
+            if (!Directory.Exists(resolved))
+            {
+                errorMessage = "Folder doesn't exist.";
+                return false;
+            }
+
+            fullPath = resolved.Length > 3 ? resolved.TrimEnd('\\', '/') : resolved;
+            errorMessage = string.Empty;
+            return true;
+        }
+        catch
+        {
+            errorMessage = "Folder doesn't exist.";
+            return false;
+        }
+    }
+
+    private static string DeriveWorkspaceNameFromPath(string folderPath)
+    {
+        var clean = folderPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var leaf = Path.GetFileName(clean);
+        if (!string.IsNullOrWhiteSpace(leaf))
+        {
+            return leaf;
+        }
+
+        if (clean.Length >= 2 && clean[1] == ':')
+        {
+            return $"Drive {char.ToUpperInvariant(clean[0])}";
+        }
+
+        return string.IsNullOrWhiteSpace(folderPath) ? "Workspace" : folderPath;
+    }
+
     internal static AgentConfig CreateDefaultAgent(
         string workspaceId,
         string projectName,
@@ -1232,6 +1976,11 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
             });
         }
 
+        foreach (var cmd in ToolActionMapper.CreateDefaultAgentCommandRules())
+        {
+            permissions.Add(cmd);
+        }
+
         return new AgentConfig
         {
             Id = agentId,
@@ -1242,6 +1991,7 @@ public sealed class WorkspacePolicyService : IWorkspacePolicyService, IDisposabl
             WorkspacePath = workspacePath,
             GuardAttached = guardEnabled,
             Connected = false,
+            OverrideBasicRules = false,
             Permissions = permissions,
             PathJailPatterns = [$"{workspacePath.TrimEnd('\\')}\\**"],
             ShellRegexPatterns = [@"(^|[;&|`(\s])(rm\s+-rf|del\s+/s|curl.*\|\s*sh|iwr.*\|\s*iex)"]

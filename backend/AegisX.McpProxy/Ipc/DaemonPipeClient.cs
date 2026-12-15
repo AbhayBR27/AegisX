@@ -3,6 +3,7 @@ using System.IO.Pipes;
 using AegisX.Daemon.Contracts;
 using AegisX.McpProxy.Configuration;
 using AegisX.McpProxy.Transport;
+using AegisX.Services;
 
 namespace AegisX.McpProxy.Ipc;
 
@@ -68,6 +69,11 @@ public sealed class DaemonPipeClient : IDaemonIpcClient
             }
 
             var resolvedEndpoint = _options.ResolvePipeEndpoint();
+            if (DaemonCleanExitState.IsCleanExitPassThroughActive(resolvedEndpoint))
+            {
+                return false;
+            }
+
             string pipeName = PipeEndpointHelper.ExtractPipeName(resolvedEndpoint);
             var pipe = new NamedPipeClientStream(
                 ".",

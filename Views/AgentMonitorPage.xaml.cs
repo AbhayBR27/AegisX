@@ -1,6 +1,5 @@
 using System;
-using System.Collections.Specialized;
-using System.Linq;
+using System.Threading.Tasks;
 using AegisX.Daemon.Contracts;
 using AegisX.Models;
 using AegisX.Services;
@@ -9,8 +8,8 @@ using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-
 using Microsoft.UI.Xaml.Navigation;
+using Windows.ApplicationModel.DataTransfer;
 using WinRT.Interop;
 
 namespace AegisX.Views;
@@ -22,16 +21,7 @@ public sealed partial class AgentMonitorPage : Page
     public AgentMonitorPage()
     {
         InitializeComponent();
-        Loaded += (_, _) =>
-        {
-            ViewModel.Workspaces.CollectionChanged += OnWorkspacesChanged;
-            RefreshAgentCombo();
-            UpdateFilterTabStyles();
-        };
-        Unloaded += (_, _) =>
-        {
-            ViewModel.Workspaces.CollectionChanged -= OnWorkspacesChanged;
-        };
+        Loaded += (_, _) => UpdateFilterTabStyles();
         ActualThemeChanged += (_, _) => UpdateFilterTabStyles();
     }
 
@@ -40,19 +30,28 @@ public sealed partial class AgentMonitorPage : Page
         base.OnNavigatedTo(e);
         _ = ViewModel.RefreshDetectedAgentsAsync();
         _ = ViewModel.RefreshCliExecutionModeAsync();
+        UpdateFilterTabStyles();
     }
 
-    private async void OnRefreshLiveAgentsClick(object sender, RoutedEventArgs e)
+    public static string FormatShortArchetype(string? archetype)
     {
-        if (sender is Button btn) btn.IsEnabled = false;
-        try
+        return archetype switch
         {
-            await ViewModel.RefreshDetectedAgentsAsync(forceScan: true);
-        }
-        finally
+            "Agentic IDE" => "IDE",
+            "Agentic App" => "App",
+            _ => "CLI"
+        };
+    }
+
+    public static string FormatAgentTooltip(int pid, string? shellProcess)
+    {
+        if (string.IsNullOrWhiteSpace(shellProcess))
         {
-            if (sender is Button b) b.IsEnabled = true;
+            return $"PID {pid}";
         }
+
+        var shell = shellProcess.Trim();
+        return $"PID {pid} · via {shell}";
     }
 
     private async void OnGuardLiveAgentClick(object sender, RoutedEventArgs e)
@@ -92,54 +91,22 @@ public sealed partial class AgentMonitorPage : Page
         }
     }
 
-    private void OnWorkspacesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    private void OnOpenAgentProjectRulesClick(object sender, RoutedEventArgs e)
     {
-        RefreshAgentCombo();
-    }
-
-    private void RefreshAgentCombo()
-    {
-        var agents = ViewModel.AllAgents.ToList();
-        SimAgentCombo.ItemsSource = agents;
-        if (ViewModel.SelectedAgent is not null && agents.Contains(ViewModel.SelectedAgent))
-            SimAgentCombo.SelectedItem = ViewModel.SelectedAgent;
-        else if (SimAgentCombo.Items.Count > 0)
-            SimAgentCombo.SelectedIndex = 0;
-    }
-
-    private void OnToggleSimulatorClick(object sender, RoutedEventArgs e)
-    {
-        SimulatorPanel.Visibility = SimulatorPanel.Visibility == Visibility.Visible
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-    }
-
-    private async void OnDispatchCallClick(object sender, RoutedEventArgs e)
-    {
-        if (SimAgentCombo.SelectedItem is not AgentConfig agent) return;
-
-        var btn = sender as Button;
-        if (btn is not null) btn.IsEnabled = false;
-        try
+        if (sender is not Button { Tag: AgentItemViewModel liveAgent })
         {
-            string tool = (SimToolCombo.SelectedItem as ComboBoxItem)?.Content as string ?? "execute_command";
-            string args = SimArgsBox.Text ?? string.Empty;
+            return;
+        }
 
-            bool requiresPrompt = ViewModel.SimulateToolCall(agent.Id, tool, args);
-            if (requiresPrompt)
-            {
-                await ShowPendingApprovalDialogAsync();
-            }
-        }
-        catch (Exception ex)
+        var workspace = ViewModel.ResolveWorkspaceForLiveAgent(liveAgent);
+        if (workspace is null)
         {
-            AegisClientLogger.Warn("AgentMonitorPage", "Failed dispatching simulated tool call.", ex);
-            ViewModel.ReportNonFatalError($"Failed dispatching tool call: {ex.Message}");
+            ViewModel.ReportNonFatalError($"Could not locate registered project rules for '{liveAgent.ProjectName}'.");
+            return;
         }
-        finally
-        {
-            if (btn is not null) btn.IsEnabled = ViewModel.HasSelectedAgent;
-        }
+
+        ViewModel.OpenWorkspaceDetail(workspace);
+        App.MainWindowInstance?.NavigateTo(NavSection.ProjectsRules);
     }
 
     private async void OnCliExecutionModeMenuClick(object sender, RoutedEventArgs e)
@@ -220,68 +187,59 @@ public sealed partial class AgentMonitorPage : Page
         }
     }
 
-    private async void OnOpenPendingApprovalClick(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            await ShowPendingApprovalDialogAsync();
-        }
-        catch (Exception ex)
-        {
-            AegisClientLogger.Warn("AgentMonitorPage", "Failed opening pending approval dialog.", ex);
-            ViewModel.ReportNonFatalError($"Unable to open approval prompt: {ex.Message}");
-        }
-    }
-
-    private async System.Threading.Tasks.Task ShowPendingApprovalDialogAsync()
-    {
-        await ApprovalDialog.ShowAndResolveAsync(ViewModel, XamlRoot);
-    }
-
-    private async void OnKillAgentClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: ActiveProxy proxy } btn) return;
-
-        btn.IsEnabled = false;
-        try
-        {
-            await ViewModel.KillAgentAsync(proxy);
-        }
-        catch (Exception ex)
-        {
-            AegisClientLogger.Warn("AgentMonitorPage", "Failed killing agent proxy.", ex);
-            ViewModel.ReportNonFatalError($"Failed killing agent proxy: {ex.Message}");
-        }
-        finally
-        {
-            btn.IsEnabled = true;
-        }
-    }
-
-    private async void OnRestartProxiesClick(object sender, RoutedEventArgs e)
-    {
-        var btn = sender as Button;
-        if (btn is not null) btn.IsEnabled = false;
-        try
-        {
-            await ViewModel.RestartProxiesAsync();
-        }
-        catch (Exception ex)
-        {
-            AegisClientLogger.Warn("AgentMonitorPage", "Failed restarting proxies.", ex);
-            ViewModel.ReportNonFatalError($"Failed restarting proxies: {ex.Message}");
-        }
-        finally
-        {
-            if (btn is not null) btn.IsEnabled = true;
-        }
-    }
-
     private void OnAgentArchetypeFilterClick(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string tag }) return;
         ViewModel.SelectedAgentArchetypeFilter = tag;
         UpdateFilterTabStyles();
+    }
+
+    private void OnToggleActivityLogExpandedClick(object sender, RoutedEventArgs e)
+    {
+        ViewModel.ToggleActivityLogExpanded();
+        UpdateFilterTabStyles();
+    }
+
+    private void OnToggleLatestActivityRowInspectorClick(object sender, RoutedEventArgs e)
+    {
+        ViewModel.ToggleActivityLogRowExpanded(ViewModel.LatestActivityLogRow);
+    }
+
+    private void OnActivityLogRowClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: ActivityLogRowItem row })
+        {
+            return;
+        }
+
+        ViewModel.ToggleActivityLogRowExpanded(row);
+    }
+
+    private async void OnCopyTelemetryTargetClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn)
+        {
+            return;
+        }
+
+        string text = btn.Tag as string ?? string.Empty;
+        try
+        {
+            var package = new DataPackage();
+            package.SetText(text);
+            Clipboard.SetContent(package);
+
+            if (btn.Content is FontIcon icon)
+            {
+                icon.Glyph = "\uE73E";
+                await Task.Delay(1200);
+                icon.Glyph = "\uE8C8";
+            }
+        }
+        catch (Exception ex)
+        {
+            AegisClientLogger.Warn("AgentMonitorPage", "Clipboard copy failed.", ex);
+        }
     }
 
     private void OnFilterClick(object sender, RoutedEventArgs e)
@@ -290,7 +248,6 @@ public sealed partial class AgentMonitorPage : Page
         ViewModel.TelemetryFilter = tag switch
         {
             "Allowed" => TelemetryFilter.Allowed,
-            "Approved" => TelemetryFilter.Approved,
             "Blocked" => TelemetryFilter.Blocked,
             _ => TelemetryFilter.All
         };
@@ -305,7 +262,7 @@ public sealed partial class AgentMonitorPage : Page
     private void UpdateFilterTabStyles()
     {
         var activeBg = App.GetThemeBrush("SurfaceContainerHighBrush");
-        var activeBorder = App.GetThemeBrush("AegisBorderBrush");
+        var activeBorder = App.GetThemeBrush("OutlineBrush");
         var transparent = new SolidColorBrush(Colors.Transparent);
         var onSurface = App.GetThemeBrush("AegisTextBrush");
         var variant = App.GetThemeBrush("OnSurfaceVariantBrush");
@@ -325,7 +282,6 @@ public sealed partial class AgentMonitorPage : Page
 
         Apply(FilterAllBtn, ViewModel.TelemetryFilter == TelemetryFilter.All);
         Apply(FilterAllowedBtn, ViewModel.TelemetryFilter == TelemetryFilter.Allowed);
-        Apply(FilterApprovedBtn, ViewModel.TelemetryFilter == TelemetryFilter.Approved);
         Apply(FilterBlockedBtn, ViewModel.TelemetryFilter == TelemetryFilter.Blocked);
     }
 }

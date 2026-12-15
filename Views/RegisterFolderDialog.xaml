@@ -3,78 +3,52 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Background="{ThemeResource AegisSurfaceBrush}"
-    BorderBrush="{ThemeResource OutlineVariantBrush}"
+    BorderBrush="{ThemeResource OutlineBrush}"
     BorderThickness="1"
-    CornerRadius="12"
-    Foreground="{ThemeResource AegisTextBrush}">
+    CornerRadius="{StaticResource CardRadius}"
+    Foreground="{ThemeResource AegisTextBrush}"
+    PreviewKeyDown="OnDialogPreviewKeyDown">
 
     <ContentDialog.Resources>
         <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="Transparent" />
     </ContentDialog.Resources>
 
     <StackPanel
-        Width="440"
-        KeyDown="OnDialogKeyDown"
-        Spacing="16">
-        <Border
-            Padding="0,0,0,14"
-            BorderBrush="{ThemeResource AegisBorderBrush}"
-            BorderThickness="0,0,0,1">
-            <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <Border
-                    Grid.Column="0"
-                    Width="36"
-                    Height="36"
-                    Background="{ThemeResource SurfaceContainerLowBrush}"
-                    BorderBrush="{ThemeResource AegisBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="8">
-                    <FontIcon
-                        FontSize="16"
-                        Foreground="{ThemeResource AegisAccentBrush}"
-                        Glyph="&#xE8F4;" />
-                </Border>
-                <StackPanel
-                    Grid.Column="1"
-                    VerticalAlignment="Center"
-                    Spacing="2">
-                    <TextBlock Style="{StaticResource TitleMdStyle}" Text="Register Guarded Project" />
-                    <TextBlock
-                        Style="{StaticResource BodySmStyle}"
-                        Text="Attach AegisX Basic Rules and .agent-rules/ guardrails to a local project directory"
-                        TextWrapping="Wrap" />
-                </StackPanel>
-                <Button
-                    x:Name="CloseDialogBtn"
-                    Grid.Column="2"
-                    Width="30"
-                    Height="30"
-                    Padding="0"
-                    VerticalAlignment="Top"
-                    Click="OnCancelClick"
-                    CornerRadius="6"
-                    Style="{StaticResource AegisDialogSecondaryButtonStyle}"
-                    ToolTipService.ToolTip="Close">
-                    <FontIcon FontSize="11" Glyph="&#xE8BB;" />
-                </Button>
-            </Grid>
-        </Border>
+        Width="420"
+        Spacing="14">
+        <!--  Compact Single-Line Header  -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                Grid.Column="0"
+                VerticalAlignment="Center"
+                Style="{StaticResource TitleMdStyle}"
+                Text="Add Folder" />
+            <Button
+                x:Name="CloseDialogBtn"
+                Grid.Column="1"
+                Width="28"
+                Height="28"
+                Padding="0"
+                VerticalAlignment="Center"
+                Background="Transparent"
+                BorderThickness="0"
+                Click="OnCancelClick"
+                CornerRadius="6"
+                ToolTipService.ToolTip="Close">
+                <FontIcon
+                    FontSize="11"
+                    Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                    Glyph="&#xE8BB;" />
+            </Button>
+        </Grid>
 
+        <!--  Row 1: Folder Picker + Inline Validation  -->
         <StackPanel Spacing="6">
-            <TextBlock Style="{StaticResource LabelMdStyle}" Text="Project Name" />
-            <TextBox
-                x:Name="ProjectNameBox"
-                PlaceholderText="e.g. BillingWorker"
-                Style="{StaticResource AegisInputTextBoxStyle}" />
-        </StackPanel>
-
-        <StackPanel Spacing="6">
-            <TextBlock Style="{StaticResource LabelMdStyle}" Text="Workspace Folder Path" />
+            <TextBlock Style="{StaticResource LabelMdStyle}" Text="Folder" />
             <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -84,77 +58,132 @@
                     x:Name="WorkspacePathBox"
                     Grid.Column="0"
                     FontFamily="{StaticResource AegisMonoFont}"
-                    PlaceholderText="Select or paste local project folder path..."
+                    PlaceholderText="Select or paste folder path..."
                     Style="{StaticResource AegisInputTextBoxStyle}" />
                 <Button
                     x:Name="BrowseFolderBtn"
                     Grid.Column="1"
-                    Padding="12,8"
+                    Padding="12,7"
                     Click="OnBrowseFolderClick"
                     Style="{StaticResource AegisDialogSecondaryButtonStyle}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="13" Glyph="&#xE8B7;" />
-                        <TextBlock VerticalAlignment="Center" Text="Browse..." />
+                        <FontIcon FontSize="14" Glyph="&#xE8B7;" />
+                        <TextBlock VerticalAlignment="Center" Text="Browse" />
                     </StackPanel>
                 </Button>
             </Grid>
+
+            <StackPanel
+                x:Name="InlineErrorPanel"
+                Margin="2,2,0,0"
+                Orientation="Horizontal"
+                Spacing="6"
+                Visibility="Collapsed">
+                <FontIcon
+                    VerticalAlignment="Center"
+                    FontSize="12"
+                    Foreground="{ThemeResource BlockedBrush}"
+                    Glyph="&#xE7BA;" />
+                <TextBlock
+                    x:Name="InlineErrorText"
+                    VerticalAlignment="Center"
+                    FontFamily="{StaticResource AegisSansFont}"
+                    FontSize="12"
+                    Foreground="{ThemeResource BlockedBrush}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
         </StackPanel>
 
+        <!--  Row 2: Attach Guard Option (Default ON + Safe Preset)  -->
         <Border
-            Padding="10,8"
+            Padding="12,10"
             Background="{ThemeResource SurfaceContainerLowBrush}"
-            BorderBrush="{ThemeResource AegisBorderBrush}"
+            BorderBrush="{ThemeResource OutlineBrush}"
             BorderThickness="1"
-            CornerRadius="8">
-            <TextBlock
-                Style="{StaticResource BodySmStyle}"
-                Foreground="{ThemeResource OnSurfaceVariantBrush}"
-                Text="Basic Rules (read_file, list_directory, search_file) start allowed for all agents. Per-agent overrides can be configured whenever live agents run inside this project."
-                TextWrapping="Wrap" />
-        </Border>
+            CornerRadius="{StaticResource CardRadius}">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-        <Border
-            x:Name="ErrorBanner"
-            Padding="12,8"
-            Background="{ThemeResource BlockedContainerBrush}"
-            BorderBrush="{ThemeResource BlockedBorderBrush}"
-            BorderThickness="1"
-            CornerRadius="8"
-            Visibility="Collapsed">
-            <TextBlock
-                x:Name="ErrorTextBlock"
-                FontFamily="{StaticResource AegisSansFont}"
-                FontSize="12"
-                Foreground="{ThemeResource OnBlockedContainerBrush}"
-                TextWrapping="Wrap" />
-        </Border>
+                <FontIcon
+                    x:Name="AttachGuardIcon"
+                    Grid.Column="0"
+                    VerticalAlignment="Center"
+                    FontSize="14"
+                    Foreground="{ThemeResource AllowedBrush}"
+                    Glyph="&#xE83D;" />
 
-        <!--  Custom Modern Action Footer  -->
-        <Border
-            Padding="0,16,0,0"
-            BorderBrush="{ThemeResource AegisBorderBrush}"
-            BorderThickness="0,1,0,0">
-            <Grid>
                 <StackPanel
-                    HorizontalAlignment="Right"
-                    Orientation="Horizontal"
-                    Spacing="10">
-                    <Button
-                        x:Name="CancelBtn"
-                        Click="OnCancelClick"
-                        Content="Cancel"
-                        Style="{StaticResource AegisDialogSecondaryButtonStyle}" />
-                    <Button
-                        x:Name="RegisterBtn"
-                        Click="OnRegisterClick"
-                        Style="{StaticResource AegisDialogPrimaryButtonStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon Glyph="&#xE8FB;" FontSize="13" />
-                            <TextBlock VerticalAlignment="Center" Text="Register Folder" />
-                        </StackPanel>
-                    </Button>
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Spacing="1">
+                    <TextBlock Style="{StaticResource TitleSmStyle}" Text="Attach Guard" />
+                    <TextBlock
+                        x:Name="AttachGuardCaption"
+                        Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                        Style="{StaticResource BodySmStyle}"
+                        Text="Starts with Safe preset" />
                 </StackPanel>
+
+                <ToggleSwitch
+                    x:Name="AttachGuardSwitch"
+                    Grid.Column="2"
+                    MinWidth="0"
+                    VerticalAlignment="Center"
+                    IsOn="True"
+                    OffContent=""
+                    OnContent=""
+                    Style="{StaticResource AegisToggleSwitchStyle}"
+                    Toggled="OnAttachGuardSwitchToggled" />
             </Grid>
         </Border>
+
+        <!--  Conditional Guarding Parent Notice (Strictly Collapsed Unless Valid Folder Sits Inside Active Guarded Parent)  -->
+        <Border
+            x:Name="HierarchyNoticeBanner"
+            Padding="10,8"
+            Background="{ThemeResource SurfaceContainerLowBrush}"
+            BorderBrush="{ThemeResource AegisAccentBrush}"
+            BorderThickness="1"
+            CornerRadius="{StaticResource CardRadius}"
+            Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon
+                    VerticalAlignment="Center"
+                    FontSize="13"
+                    Foreground="{ThemeResource AegisAccentBrush}"
+                    Glyph="&#xE946;" />
+                <TextBlock
+                    x:Name="HierarchyNoticeTextBlock"
+                    Width="370"
+                    FontFamily="{StaticResource AegisSansFont}"
+                    FontSize="12"
+                    Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <!--  Clean Footer  -->
+        <StackPanel
+            Margin="0,2,0,0"
+            HorizontalAlignment="Right"
+            Orientation="Horizontal"
+            Spacing="10">
+            <Button
+                x:Name="CancelBtn"
+                Click="OnCancelClick"
+                Content="Cancel"
+                Style="{StaticResource AegisDialogSecondaryButtonStyle}" />
+            <Button
+                x:Name="RegisterBtn"
+                Click="OnRegisterClick"
+                IsEnabled="False"
+                Style="{StaticResource AegisDialogPrimaryButtonStyle}">
+                <TextBlock VerticalAlignment="Center" Text="Add Folder" />
+            </Button>
+        </StackPanel>
     </StackPanel>
 </ContentDialog>

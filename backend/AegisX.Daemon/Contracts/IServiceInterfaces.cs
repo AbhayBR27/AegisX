@@ -41,6 +41,9 @@ public sealed record RuleCacheSnapshot(
         WorkspacesById: FrozenDictionary<string, ProjectWorkspace>.Empty,
         AgentsById: FrozenDictionary<string, CompiledAgentRuleEntry>.Empty,
         WorkspacesByCanonicalPath: FrozenDictionary<string, ProjectWorkspace>.Empty);
+
+    public ProjectWorkspace? ResolveMostSpecificWorkspace(string? targetPath) =>
+        WorkspacePathHierarchy.ResolveMostSpecificWorkspace(Workspaces, targetPath);
 }
 
 public interface IRuleSnapshotCache
@@ -120,6 +123,12 @@ public interface IWorkspacePolicyService
     Task<IpcAckResponse> UpdateAgentRulesAsync(
         AgentUpdateRulesRequest request,
         CancellationToken ct = default);
+
+    Task<WorkspaceMutationResponse> ApplySafePresetAsync(
+        AgentApplySafePresetRequest request,
+        CancellationToken ct = default);
+
+    Task CancelAndDrainPendingWorkspaceSyncsAsync(CancellationToken ct = default) => Task.CompletedTask;
 }
 
 public interface IProxyLifecycleService
@@ -181,7 +190,14 @@ public interface ICliExecutionGuardService
 
     Task<IpcAckResponse> DecidePendingAsync(CliApprovalDecisionRequest request, CancellationToken ct = default);
 
+    Task<IpcAckResponse> DecideAsync(CliApprovalDecisionRequest request, CancellationToken ct = default) =>
+        DecidePendingAsync(request, ct);
+
+    Task<CliPreLaunchResponse> EvaluatePreLaunchAsync(CliPreLaunchRequest request, CancellationToken ct = default);
+
     Task EvaluateDiscoveredAgentsAsync(IReadOnlyList<DetectedAgentDto> currentAgents, CancellationToken ct = default);
+
+    void BeginShutdown() { }
 
     bool IsBlockedPid(int pid);
 
@@ -208,6 +224,17 @@ public interface IWorkspaceOsGuard
     Task ClearWorkspaceAsync(string canonicalPath, CancellationToken ct = default);
 
     Task SyncAllWorkspacesAsync(IReadOnlyCollection<ProjectWorkspace> workspaces, CancellationToken ct = default);
+
+    Task SyncWorkspaceTreeAsync(
+        IReadOnlyCollection<ProjectWorkspace> allWorkspaces,
+        IReadOnlyCollection<string>? targetWorkspaceIds = null,
+        CancellationToken ct = default) =>
+        SyncAllWorkspacesAsync(allWorkspaces, ct);
+
+    Task ClearAllWorkspacesAsync(IReadOnlyCollection<ProjectWorkspace> workspaces, CancellationToken ct = default) =>
+        Task.CompletedTask;
+
+    void ProtectStateDirectory(string stateDirectory) { }
 }
 
 public interface IAgentShimService

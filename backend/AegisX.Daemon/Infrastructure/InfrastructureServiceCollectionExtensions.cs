@@ -1,6 +1,7 @@
 using AegisX.Daemon.Configuration;
 using AegisX.Daemon.Contracts;
 using AegisX.Daemon.Data;
+using AegisX.Daemon.Ipc;
 using AegisX.Daemon.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,6 +51,7 @@ public static class InfrastructureServiceCollectionExtensions
             hostOptions.ShutdownTimeout = TimeSpan.FromSeconds(15);
         });
 
+        services.AddSingleton<DbKeyProvider>();
         services.AddSingleton<SqliteConnectionFactory>();
         services.AddSingleton<SchemaBootstrapper>();
         services.AddSingleton<ITelemetryRepository, TelemetryRepository>();
@@ -60,7 +62,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IWorkspaceBoundaryRepository, WorkspaceBoundaryRepository>();
         services.AddSingleton<IWorkspaceGuardrailStore, WorkspaceGuardrailStore>();
         services.AddSingleton<IRuleSnapshotCache, RuleSnapshotCache>();
+        services.AddSingleton<LocalStateSecurityService>();
         services.AddSingleton<PipeSecurityFactory>();
+        services.AddSingleton<IPipeCallerVerifier, NamedPipeCallerVerifier>();
         services.AddSingleton<DaemonHealthCheck>();
         services.AddSingleton<IDaemonHealthCheck>(sp => sp.GetRequiredService<DaemonHealthCheck>());
 

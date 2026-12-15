@@ -4,9 +4,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Local SQLite persistence & bundled native engine for x64 / ARM64 portability -->
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="8.0.11" />
-    <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.10" />
+    <!-- Local SQLCipher encrypted persistence & bundled native engine for x64 / ARM64 portability -->
+    <PackageVersion Include="Microsoft.Data.Sqlite.Core" Version="8.0.11" />
+    <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlcipher" Version="2.1.10" />
 
     <!-- Immutable & Frozen collection primitives for zero-allocation hot-path rule lookup -->
     <PackageVersion Include="System.Collections.Immutable" Version="8.0.0" />

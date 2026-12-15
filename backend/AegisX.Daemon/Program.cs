@@ -6,6 +6,7 @@ using AegisX.Daemon.Ipc;
 using AegisX.Daemon.Native;
 using AegisX.Daemon.Services;
 using AegisX.Daemon.Workers;
+using AegisX.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System.Runtime.InteropServices; // Needed to connect a console window when using --console-log
@@ -31,18 +32,35 @@ public static class Program
         }
 
         SqliteConnectionFactory.EnsureSqliteInitialized();
+        var mitigationReport = ProcessMitigationNative.ApplyDaemonStartupMitigations();
+
+        using var daemonGlobalMutex = new Mutex(true, @"Local\AegisX.Daemon.SingleInstance", out bool daemonIsPrimary);
+        if (!daemonIsPrimary)
+        {
+            Environment.Exit(0);
+            return;
+        }
 
         using var instanceMutex = new UserSingleInstanceMutex();
         if (!instanceMutex.TryAcquire())
         {
             Console.Error.WriteLine($"AegisX.Daemon is already running for current Windows user ({instanceMutex.MutexName}).");
+            Environment.Exit(0);
             return;
         }
+
+        // Remove any prior clean-exit pass-through marker as soon as this daemon instance takes ownership.
+        DaemonCleanExitState.DeleteCleanExitMarker();
 
         var builder = Host.CreateApplicationBuilder(args);
 
         builder.Configuration.AddAegisEnvironmentOverrides();
         builder.ConfigureAegisSerilog(enableConsoleLog);
+
+        builder.Services.Configure<HostOptions>(options =>
+        {
+            options.ShutdownTimeout = TimeSpan.FromMilliseconds(300);
+        });
 
         builder.Services.AddWindowsService(options =>
         {
@@ -72,7 +90,7 @@ public static class Program
         builder.Services.AddSingleton<IProcessExecutionController, ProcessControlNative>();
         builder.Services.AddSingleton<ICliExecutionGuardService, CliExecutionGuardService>();
         builder.Services.AddSingleton<StartupRegistrationService>();
-        builder.Services.AddSingleton<DesktopAppLauncher>();
+        builder.Services.AddSingleton<DaemonShutdownCoordinator>();
 
         // Named Pipe IPC Broadcaster & Router
         builder.Services.AddSingleton<IpcEventBroadcaster>();
@@ -83,18 +101,59 @@ public static class Program
         // Hosted Background Workers
         builder.Services.AddSingleton<ProjectFolderGuardWorker>();
         builder.Services.AddSingleton<IProjectFolderGuardWatcher>(sp => sp.GetRequiredService<ProjectFolderGuardWorker>());
+        builder.Services.AddSingleton<AgentDiscoveryWorker>();
         builder.Services.AddHostedService<TelemetryAuditWriterWorker>();
         builder.Services.AddHostedService<NamedPipeIpcServerWorker>();
         builder.Services.AddHostedService<ProxyHeartbeatMonitorWorker>();
-        builder.Services.AddHostedService<AgentDiscoveryWorker>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentDiscoveryWorker>());
         builder.Services.AddHostedService(sp => sp.GetRequiredService<ProjectFolderGuardWorker>());
 
         using var host = builder.Build();
 
+        var startupLogger = host.Services.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("AegisX.Daemon.Startup");
+        if (!string.IsNullOrWhiteSpace(mitigationReport.Warning))
+        {
+            startupLogger.LogWarning("Startup process mitigation notice: {Warning}", mitigationReport.Warning);
+        }
+
         await host.Services.GetRequiredService<SchemaBootstrapper>().EnsureInitializedAsync().ConfigureAwait(false);
         host.Services.GetRequiredService<IWorkspaceGuardrailStore>().WarmUp();
-        host.Services.GetRequiredService<IRuleSnapshotCache>().ReloadFromStore();
+        var ruleCache = host.Services.GetRequiredService<IRuleSnapshotCache>();
+        ruleCache.ReloadFromStore();
         await host.Services.GetRequiredService<ICliExecutionGuardService>().InitializeAsync().ConfigureAwait(false);
+
+        var osGuard = host.Services.GetRequiredService<IWorkspaceOsGuard>();
+        var aegisOptions = host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<AegisOptions>>().Value;
+        var sqliteFactory = host.Services.GetRequiredService<SqliteConnectionFactory>();
+        var localStateSecurity = host.Services.GetRequiredService<LocalStateSecurityService>();
+
+        osGuard.ProtectStateDirectory(DaemonCleanExitState.ResolveStateDirectory());
+        _ = localStateSecurity.ProtectSensitiveFilesAsync(
+            aegisOptions.Storage.GetExpandedTelemetryDatabasePath(),
+            sqliteFactory.KeyFilePath,
+            aegisOptions.Storage.GetExpandedVaultDirectory());
+        var initialWorkspaces = ruleCache.Current.Workspaces;
+        if (!initialWorkspaces.IsDefaultOrEmpty && initialWorkspaces.Length > 0)
+        {
+            await osGuard.SyncAllWorkspacesAsync(initialWorkspaces).ConfigureAwait(false);
+        }
+
+        var shutdownCoordinator = host.Services.GetRequiredService<DaemonShutdownCoordinator>();
+        var cliExecutionGuard = host.Services.GetRequiredService<ICliExecutionGuardService>();
+        var discoveryWorker = host.Services.GetRequiredService<AgentDiscoveryWorker>();
+        var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+        using var stoppingRegistration = lifetime.ApplicationStopping.Register(() =>
+        {
+            try
+            {
+                cliExecutionGuard.BeginShutdown();
+                discoveryWorker.StopForShutdown();
+                shutdownCoordinator.ExecuteCleanShutdownAsync().GetAwaiter().GetResult();
+            }
+            catch
+            {
+            }
+        });
 
         await host.RunAsync().ConfigureAwait(false);
     }

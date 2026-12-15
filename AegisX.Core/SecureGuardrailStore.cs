@@ -1,5 +1,6 @@
 using AegisX.Models;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -19,12 +20,13 @@ namespace AegisX.Services;
 /// </summary>
 public sealed class SecureGuardrailStore : IDisposable
 {
+    private const int CurrentManifestVersion = 4;
     private static readonly byte[] MagicV1 = "AEGX1"u8.ToArray();
     private static readonly byte[] MagicV2 = "AEGX2"u8.ToArray();
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
     private static readonly byte[] DpapiEntropy = Utf8NoBom.GetBytes("AegisX.GuardrailStore.v1");
     private static readonly byte[] HmacDpapiEntropy = Utf8NoBom.GetBytes("AegisX.VaultHmac.v1");
-    private static readonly SemaphoreSlim ProcessVaultLock = new(1, 1);
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> ProcessVaultLocks = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -46,6 +48,7 @@ public sealed class SecureGuardrailStore : IDisposable
     private readonly string _hmacKeyFilePath;
     private readonly string _manifestFilePath;
     private readonly string _crossProcessMutexName;
+    private readonly SemaphoreSlim _processVaultLock;
     private byte[]? _cachedMasterKey;
     private byte[]? _cachedHmacKey;
     private bool _disposed;
@@ -70,6 +73,7 @@ public sealed class SecureGuardrailStore : IDisposable
 
         var vaultHash = Convert.ToHexString(SHA256.HashData(Utf8NoBom.GetBytes(_baseDirectory.ToUpperInvariant())))[..16];
         _crossProcessMutexName = $@"Local\AegisX.Vault.{vaultHash}";
+        _processVaultLock = ProcessVaultLocks.GetOrAdd(_baseDirectory.ToUpperInvariant(), static _ => new SemaphoreSlim(1, 1));
     }
 
     public string StorageDirectory => _baseDirectory;
@@ -127,7 +131,7 @@ public sealed class SecureGuardrailStore : IDisposable
         using var vaultLock = AcquireVaultLock();
         EnsureDirectories();
         var list = workspaces
-            .Select(CanonicalizeWorkspace)
+            .Select(ws => CanonicalizeWorkspace(ws, includeOverrideBasicRules: true))
             .GroupBy(w => w.Id, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.Last())
             .ToList();
@@ -147,18 +151,55 @@ public sealed class SecureGuardrailStore : IDisposable
 
         using var vaultLock = AcquireVaultLock();
         EnsureDirectories();
-        var canonical = CanonicalizeWorkspace(workspace);
+        var canonical = CanonicalizeWorkspace(workspace, includeOverrideBasicRules: true);
         var projectPath = GetProjectFilePath(canonical.Id);
 
-        byte[]? prevProjectBytes = File.Exists(projectPath) ? File.ReadAllBytes(projectPath) : null;
-        byte[]? prevIndexBytes = File.Exists(_indexFilePath) ? File.ReadAllBytes(_indexFilePath) : null;
-        byte[]? prevManifestBytes = File.Exists(_manifestFilePath) ? File.ReadAllBytes(_manifestFilePath) : null;
+        var backups = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase)
+        {
+            [projectPath] = File.Exists(projectPath) ? File.ReadAllBytes(projectPath) : null,
+            [_indexFilePath] = File.Exists(_indexFilePath) ? File.ReadAllBytes(_indexFilePath) : null,
+            [_manifestFilePath] = File.Exists(_manifestFilePath) ? File.ReadAllBytes(_manifestFilePath) : null
+        };
 
         try
         {
-            var index = prevIndexBytes is not null
+            bool hasExistingVault = File.Exists(_indexFilePath) || File.Exists(_manifestFilePath);
+            IReadOnlyList<ProjectWorkspace> existingVerified = [];
+            int existingVersion = hasExistingVault ? ReadManifestVersionLocked() : CurrentManifestVersion;
+
+            if (hasExistingVault && existingVersion < CurrentManifestVersion)
+            {
+                if (!VerifyAndLoadLocked(out existingVerified, out var existingErr, upgradeLegacyManifest: false))
+                {
+                    throw new CryptographicException(existingErr ?? "Guardrail vault integrity verification failed.");
+                }
+            }
+
+            var index = backups[_indexFilePath] is not null
                 ? ReadEncryptedStrict<WorkspaceIndexRecord>(_indexFilePath, "index") ?? new WorkspaceIndexRecord()
                 : new WorkspaceIndexRecord();
+
+            // Safeguard: when upgrading an existing pre-v4 vault to v4 inside SaveProject,
+            // persist all verified existing projects in normalized v4 form before sealing the v4 manifest
+            // so a v4 manifest never contains stale v3 project records/hashes.
+            if (hasExistingVault && existingVersion < CurrentManifestVersion)
+            {
+                foreach (var existingWs in existingVerified)
+                {
+                    if (string.Equals(existingWs.Id, canonical.Id, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var existingPath = GetProjectFilePath(existingWs.Id);
+                    if (!backups.ContainsKey(existingPath))
+                    {
+                        backups[existingPath] = File.Exists(existingPath) ? File.ReadAllBytes(existingPath) : null;
+                    }
+
+                    SaveProjectRecordInternal(CanonicalizeWorkspace(existingWs, includeOverrideBasicRules: true));
+                }
+            }
 
             SaveProjectRecordInternal(canonical);
 
@@ -168,14 +209,15 @@ public sealed class SecureGuardrailStore : IDisposable
                 WriteIndexInternal(index.WorkspaceIds);
             }
 
-            var allLoaded = LoadIndexedProjectsStrictLocked(index);
+            var allLoaded = LoadIndexedProjectsStrictLockedRaw(index);
             SealManifestLocked(allLoaded);
         }
         catch
         {
-            RestoreFileState(projectPath, prevProjectBytes);
-            RestoreFileState(_indexFilePath, prevIndexBytes);
-            RestoreFileState(_manifestFilePath, prevManifestBytes);
+            foreach (var (path, previousBytes) in backups)
+            {
+                RestoreFileState(path, previousBytes);
+            }
             throw;
         }
     }
@@ -187,12 +229,28 @@ public sealed class SecureGuardrailStore : IDisposable
 
         using var vaultLock = AcquireVaultLock();
         var projectPath = GetProjectFilePath(workspaceId);
-        byte[]? prevProjectBytes = File.Exists(projectPath) ? File.ReadAllBytes(projectPath) : null;
-        byte[]? prevIndexBytes = File.Exists(_indexFilePath) ? File.ReadAllBytes(_indexFilePath) : null;
-        byte[]? prevManifestBytes = File.Exists(_manifestFilePath) ? File.ReadAllBytes(_manifestFilePath) : null;
+        var backups = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase)
+        {
+            [projectPath] = File.Exists(projectPath) ? File.ReadAllBytes(projectPath) : null,
+            [_indexFilePath] = File.Exists(_indexFilePath) ? File.ReadAllBytes(_indexFilePath) : null,
+            [_manifestFilePath] = File.Exists(_manifestFilePath) ? File.ReadAllBytes(_manifestFilePath) : null
+        };
 
         try
         {
+            bool hasExistingVault = File.Exists(_indexFilePath) || File.Exists(_manifestFilePath);
+            IReadOnlyList<ProjectWorkspace> existingVerified = [];
+            int existingVersion = CurrentManifestVersion;
+            if (hasExistingVault)
+            {
+                if (!VerifyAndLoadLocked(out existingVerified, out var existingErr, upgradeLegacyManifest: false))
+                {
+                    throw new CryptographicException(existingErr ?? "Guardrail vault integrity verification failed.");
+                }
+
+                existingVersion = ReadManifestVersionLocked();
+            }
+
             if (File.Exists(projectPath))
                 File.Delete(projectPath);
 
@@ -212,15 +270,35 @@ public sealed class SecureGuardrailStore : IDisposable
 
             if (File.Exists(_manifestFilePath) || File.Exists(_hmacKeyFilePath))
             {
-                var allLoaded = LoadIndexedProjectsStrictLocked(index);
+                if (hasExistingVault && existingVersion < CurrentManifestVersion)
+                {
+                    foreach (var remaining in existingVerified)
+                    {
+                        if (string.Equals(remaining.Id, workspaceId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        var remPath = GetProjectFilePath(remaining.Id);
+                        if (!backups.ContainsKey(remPath))
+                        {
+                            backups[remPath] = File.Exists(remPath) ? File.ReadAllBytes(remPath) : null;
+                        }
+
+                        SaveProjectRecordInternal(CanonicalizeWorkspace(remaining, includeOverrideBasicRules: true));
+                    }
+                }
+
+                var allLoaded = LoadIndexedProjectsStrictLockedRaw(index);
                 SealManifestLocked(allLoaded);
             }
         }
         catch
         {
-            RestoreFileState(projectPath, prevProjectBytes);
-            RestoreFileState(_indexFilePath, prevIndexBytes);
-            RestoreFileState(_manifestFilePath, prevManifestBytes);
+            foreach (var (path, previousBytes) in backups)
+            {
+                RestoreFileState(path, previousBytes);
+            }
             throw;
         }
     }
@@ -244,7 +322,7 @@ public sealed class SecureGuardrailStore : IDisposable
 
     private VaultLockScope AcquireVaultLock()
     {
-        ProcessVaultLock.Wait();
+        _processVaultLock.Wait();
         Mutex? crossProcessMutex = null;
         bool holdsMutex = false;
 
@@ -264,7 +342,7 @@ public sealed class SecureGuardrailStore : IDisposable
                 }
             }
 
-            return new VaultLockScope(ProcessVaultLock, crossProcessMutex, holdsMutex);
+            return new VaultLockScope(_processVaultLock, crossProcessMutex, holdsMutex);
         }
         catch
         {
@@ -273,7 +351,7 @@ public sealed class SecureGuardrailStore : IDisposable
                 try { crossProcessMutex?.ReleaseMutex(); } catch { }
             }
             crossProcessMutex?.Dispose();
-            ProcessVaultLock.Release();
+            _processVaultLock.Release();
             throw;
         }
     }
@@ -368,7 +446,7 @@ public sealed class SecureGuardrailStore : IDisposable
                 return false;
             }
 
-            var loaded = LoadIndexedProjectsStrictLocked(index);
+            var loaded = LoadIndexedProjectsStrictLockedRaw(index);
 
             if (!hasManifest)
             {
@@ -380,9 +458,13 @@ public sealed class SecureGuardrailStore : IDisposable
                 }
 
                 // Legacy migration from older store without manifest: index + every project decrypted and authenticated cleanly via AES-GCM.
+                foreach (var ws in loaded)
+                {
+                    NormalizeLegacyWorkspacePostVerify(ws);
+                }
                 if (upgradeLegacyManifest)
                 {
-                    SealManifestLocked(loaded);
+                    UpgradeAndSealVerifiedProjectsLocked(loaded);
                 }
                 projects = loaded;
                 error = null;
@@ -416,9 +498,13 @@ public sealed class SecureGuardrailStore : IDisposable
                     return false;
                 }
 
+                foreach (var ws in loaded)
+                {
+                    NormalizeLegacyWorkspacePostVerify(ws);
+                }
                 if (upgradeLegacyManifest)
                 {
-                    SealManifestLocked(loaded);
+                    UpgradeAndSealVerifiedProjectsLocked(loaded);
                 }
                 projects = loaded;
                 error = null;
@@ -471,9 +557,12 @@ public sealed class SecureGuardrailStore : IDisposable
                     return false;
                 }
 
-                var actualDigest = manifest.Version >= 3
-                    ? ComputeCanonicalWorkspaceHashHex(ws)
-                    : ComputeCanonicalWorkspaceHashHexV2(ws);
+                var actualDigest = manifest.Version switch
+                {
+                    >= CurrentManifestVersion => ComputeCanonicalWorkspaceHashHex(ws),
+                    3 => ComputeCanonicalWorkspaceHashHexV3(ws),
+                    _ => ComputeCanonicalWorkspaceHashHexV2(ws)
+                };
                 if (!string.Equals(actualDigest, expectedDigest, StringComparison.OrdinalIgnoreCase))
                 {
                     projects = [];
@@ -482,9 +571,17 @@ public sealed class SecureGuardrailStore : IDisposable
                 }
             }
 
-            if (manifest.Version < 3 && upgradeLegacyManifest)
+            if (manifest.Version < CurrentManifestVersion)
             {
-                SealManifestLocked(loaded);
+                foreach (var ws in loaded)
+                {
+                    NormalizeLegacyWorkspacePostVerify(ws);
+                }
+
+                if (upgradeLegacyManifest)
+                {
+                    UpgradeAndSealVerifiedProjectsLocked(loaded);
+                }
             }
 
             if (Directory.Exists(_projectsDirectory))
@@ -513,7 +610,7 @@ public sealed class SecureGuardrailStore : IDisposable
         }
     }
 
-    private List<ProjectWorkspace> LoadIndexedProjectsStrictLocked(WorkspaceIndexRecord index)
+    private List<ProjectWorkspace> LoadIndexedProjectsStrictLockedRaw(WorkspaceIndexRecord index)
     {
         var result = new List<ProjectWorkspace>(index.WorkspaceIds.Count);
         foreach (var id in index.WorkspaceIds)
@@ -527,10 +624,35 @@ public sealed class SecureGuardrailStore : IDisposable
             var record = ReadEncryptedStrict<ProjectGuardrailRecord>(path, $"project:{id}")
                 ?? throw new CryptographicException($"Guardrail project '{id}' failed decryption.");
 
-            result.Add(MapToModel(record));
+            result.Add(MapToModelRaw(record));
         }
 
         return result;
+    }
+
+    private int ReadManifestVersionLocked()
+    {
+        if (!File.Exists(_manifestFilePath))
+        {
+            return 0;
+        }
+
+        var manifestBytes = File.ReadAllBytes(_manifestFilePath);
+        var manifest = JsonSerializer.Deserialize<VaultIntegrityManifest>(manifestBytes, JsonOptions);
+        return manifest?.Version ?? 0;
+    }
+
+    private void UpgradeAndSealVerifiedProjectsLocked(IReadOnlyList<ProjectWorkspace> normalizedProjects)
+    {
+        var canonicalList = normalizedProjects
+            .Select(ws => CanonicalizeWorkspace(ws, includeOverrideBasicRules: true))
+            .ToList();
+        foreach (var canonical in canonicalList)
+        {
+            SaveProjectRecordInternal(canonical);
+        }
+
+        SealManifestLocked(canonicalList);
     }
 
     private void SealManifestLocked(IReadOnlyList<ProjectWorkspace> projects)
@@ -548,10 +670,10 @@ public sealed class SecureGuardrailStore : IDisposable
         var hmacKey = GetOrCreateHmacKey();
         var manifest = new VaultIntegrityManifest
         {
-            Version = 3,
+            Version = CurrentManifestVersion,
             IndexDigestHex = indexDigestHex,
             ProjectDigests = digests,
-            HmacHex = Convert.ToHexString(ComputeCanonicalManifestHmac(hmacKey, 3, indexDigestHex, digests))
+            HmacHex = Convert.ToHexString(ComputeCanonicalManifestHmac(hmacKey, CurrentManifestVersion, indexDigestHex, digests))
         };
 
         byte[] manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, JsonOptions);
@@ -649,7 +771,72 @@ public sealed class SecureGuardrailStore : IDisposable
 
     private static string ComputeCanonicalWorkspaceHashHex(ProjectWorkspace workspace)
     {
-        var canonical = CanonicalizeWorkspace(workspace);
+        var canonical = CanonicalizeWorkspace(workspace, includeOverrideBasicRules: true);
+        var payload = new
+        {
+            id = canonical.Id,
+            name = canonical.Name,
+            path = canonical.Path,
+            futureAccessToken = canonical.FutureAccessToken ?? string.Empty,
+            isGuardAttached = canonical.IsGuardAttached,
+            guardEnabled = canonical.GuardEnabled,
+            basicRules = canonical.BasicRules
+                .OrderBy(p => p.Tool, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(p => p.Tool, StringComparer.Ordinal)
+                .Select(p => new
+                {
+                    tool = p.Tool.Trim(),
+                    scope = p.Scope.Trim(),
+                    decision = p.Decision.ToString()
+                })
+                .ToArray(),
+            agents = canonical.Agents
+                .OrderBy(a => a.Id, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(a => a.Id, StringComparer.Ordinal)
+                .Select(a => new CanonicalAgentV3
+                {
+                    Id = a.Id,
+                    Name = a.Name,
+                    ShortName = a.ShortName,
+                    GuardAttached = a.GuardAttached,
+                    OverrideBasicRules = a.OverrideBasicRules,
+                    Permissions = a.Permissions
+                        .OrderBy(p => p.Tool, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(p => p.Tool, StringComparer.Ordinal)
+                        .ThenBy(p => p.Scope, StringComparer.Ordinal)
+                        .ThenBy(p => p.Decision.ToString(), StringComparer.Ordinal)
+                        .Select(p => new CanonicalPermissionV3
+                        {
+                            Tool = p.Tool.Trim(),
+                            Scope = p.Scope.Trim(),
+                            Decision = p.Decision.ToString(),
+                            IsCustomized = p.IsCustomized
+                        })
+                        .ToArray(),
+                    PathJailPatterns = a.PathJailPatterns
+                        .Where(p => !string.IsNullOrWhiteSpace(p))
+                        .Select(p => p.Trim().Replace('/', '\\'))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(p => p, StringComparer.Ordinal)
+                        .ToArray(),
+                    ShellRegexPatterns = a.ShellRegexPatterns
+                        .Where(p => !string.IsNullOrWhiteSpace(p))
+                        .Select(p => p.Trim())
+                        .Distinct(StringComparer.Ordinal)
+                        .OrderBy(p => p, StringComparer.Ordinal)
+                        .ToArray()
+                })
+                .ToArray()
+        };
+
+        byte[] utf8 = JsonSerializer.SerializeToUtf8Bytes(payload, CanonicalJsonOptions);
+        return Convert.ToHexString(SHA256.HashData(utf8));
+    }
+
+    private static string ComputeCanonicalWorkspaceHashHexV3(ProjectWorkspace workspace)
+    {
+        var canonical = CanonicalizeWorkspace(workspace, includeOverrideBasicRules: false);
         var payload = new
         {
             id = canonical.Id,
@@ -713,7 +900,7 @@ public sealed class SecureGuardrailStore : IDisposable
 
     private static string ComputeCanonicalWorkspaceHashHexV2(ProjectWorkspace workspace)
     {
-        var canonical = CanonicalizeWorkspace(workspace);
+        var canonical = CanonicalizeWorkspace(workspace, includeOverrideBasicRules: false);
         var payload = new
         {
             id = canonical.Id,
@@ -786,7 +973,7 @@ public sealed class SecureGuardrailStore : IDisposable
         return HMACSHA256.HashData(key, Utf8NoBom.GetBytes(sb.ToString()));
     }
 
-    private static ProjectWorkspace CanonicalizeWorkspace(ProjectWorkspace source)
+    private static ProjectWorkspace CanonicalizeWorkspace(ProjectWorkspace source, bool includeOverrideBasicRules)
     {
         var canonicalPath = NormalizeCanonicalWorkspacePath(source.Path);
         var ws = new ProjectWorkspace
@@ -814,7 +1001,8 @@ public sealed class SecureGuardrailStore : IDisposable
                 ProjectName = ws.Name,
                 WorkspacePath = canonicalPath,
                 GuardAttached = a.GuardAttached,
-                Connected = a.Connected
+                Connected = a.Connected,
+                OverrideBasicRules = includeOverrideBasicRules && a.OverrideBasicRules
             };
 
             foreach (var p in a.Permissions)
@@ -1176,6 +1364,7 @@ public sealed class SecureGuardrailStore : IDisposable
             WorkspacePath = ws.Path,
             GuardAttached = a.GuardAttached,
             Connected = a.Connected,
+            OverrideBasicRules = a.OverrideBasicRules ? true : null,
             Permissions = a.Permissions.Select(p => new ToolPermissionRecord
             {
                 Tool = p.Tool,
@@ -1188,7 +1377,7 @@ public sealed class SecureGuardrailStore : IDisposable
         }).ToList()
     };
 
-    private static ProjectWorkspace MapToModel(ProjectGuardrailRecord record)
+    private static ProjectWorkspace MapToModelRaw(ProjectGuardrailRecord record)
     {
         var ws = new ProjectWorkspace
         {
@@ -1222,7 +1411,8 @@ public sealed class SecureGuardrailStore : IDisposable
                 ProjectName = record.Name,
                 WorkspacePath = record.Path,
                 GuardAttached = a.GuardAttached,
-                Connected = a.Connected
+                Connected = a.Connected,
+                OverrideBasicRules = a.OverrideBasicRules ?? false
             };
 
             foreach (var p in a.Permissions)
@@ -1246,6 +1436,60 @@ public sealed class SecureGuardrailStore : IDisposable
         }
 
         return ws;
+    }
+
+    private static void NormalizeLegacyWorkspacePostVerify(ProjectWorkspace ws)
+    {
+        var normalizedBasic = ToolActionMapper.NormalizeBasicRules(ws.BasicRules);
+        ws.BasicRules.Clear();
+        foreach (var b in normalizedBasic)
+        {
+            ws.BasicRules.Add(b);
+        }
+
+        var basicDecisionByTool = normalizedBasic.ToDictionary(
+            b => b.Tool,
+            b => b.Decision,
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var agent in ws.Agents)
+        {
+            bool hasCustomBasic = agent.Permissions.Any(
+                p => ToolActionMapper.IsBasicRuleTool(p.Tool) && p.IsCustomized);
+            agent.OverrideBasicRules = agent.OverrideBasicRules || hasCustomBasic;
+
+            var customBasicByTool = new Dictionary<string, PolicyRuleDecision>(StringComparer.OrdinalIgnoreCase);
+            if (agent.OverrideBasicRules)
+            {
+                foreach (var p in agent.Permissions.Where(p => ToolActionMapper.IsBasicRuleTool(p.Tool)))
+                {
+                    customBasicByTool[ToolActionMapper.NormalizeTool(p.Tool)] = ToolActionMapper.NormalizeBinaryDecision(p.Decision);
+                }
+            }
+
+            var normalizedCommands = ToolActionMapper.NormalizeAgentCommandRules(agent.Permissions);
+            agent.Permissions.Clear();
+
+            foreach (var basicTool in ToolActionMapper.BasicRuleTools)
+            {
+                bool isOverride = agent.OverrideBasicRules && customBasicByTool.ContainsKey(basicTool);
+                var decision = isOverride
+                    ? customBasicByTool[basicTool]
+                    : (basicDecisionByTool.TryGetValue(basicTool, out var dec) ? dec : PolicyRuleDecision.Allow);
+                agent.Permissions.Add(new ToolPermission
+                {
+                    Tool = basicTool,
+                    Scope = ToolActionMapper.GetBasicRuleScope(basicTool),
+                    Decision = decision,
+                    IsCustomized = isOverride
+                });
+            }
+
+            foreach (var cmd in normalizedCommands)
+            {
+                agent.Permissions.Add(cmd);
+            }
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -1357,7 +1601,7 @@ public sealed class SecureGuardrailStore : IDisposable
 
     private sealed class VaultIntegrityManifest
     {
-        public int Version { get; set; } = 3;
+        public int Version { get; set; } = CurrentManifestVersion;
         public string? IndexDigestHex { get; set; }
         public Dictionary<string, string>? ProjectDigests { get; set; }
         public string? IndexSha256 { get; set; }
@@ -1388,9 +1632,32 @@ public sealed class SecureGuardrailStore : IDisposable
         public string WorkspacePath { get; set; } = string.Empty;
         public bool GuardAttached { get; set; }
         public bool Connected { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? OverrideBasicRules { get; set; }
         public List<ToolPermissionRecord> Permissions { get; set; } = [];
         public List<string> PathJailPatterns { get; set; } = [];
         public List<string> ShellRegexPatterns { get; set; } = [];
+    }
+
+    private sealed class CanonicalAgentV3
+    {
+        public string Id { get; init; } = string.Empty;
+        public string Name { get; init; } = string.Empty;
+        public string ShortName { get; init; } = string.Empty;
+        public bool GuardAttached { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool OverrideBasicRules { get; init; }
+        public CanonicalPermissionV3[] Permissions { get; init; } = [];
+        public string[] PathJailPatterns { get; init; } = [];
+        public string[] ShellRegexPatterns { get; init; } = [];
+    }
+
+    private sealed class CanonicalPermissionV3
+    {
+        public string Tool { get; init; } = string.Empty;
+        public string Scope { get; init; } = string.Empty;
+        public string Decision { get; init; } = string.Empty;
+        public bool IsCustomized { get; init; }
     }
 
     private sealed class ToolPermissionRecord

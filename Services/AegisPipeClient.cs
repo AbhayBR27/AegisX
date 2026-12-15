@@ -289,6 +289,14 @@ public sealed class AegisPipeClient : IAsyncDisposable
             DefaultRequestTimeout,
             ct);
 
+    public Task<WorkspaceMutationResponse> ApplySafePresetAsync(AgentApplySafePresetRequest request, CancellationToken ct = default) =>
+        SendRequestAsync<AgentApplySafePresetRequest, WorkspaceMutationResponse>(
+            IpcMessageTypes.AgentApplySafePreset,
+            request,
+            IpcMessageTypes.WorkspaceRegistered,
+            DefaultRequestTimeout,
+            ct);
+
     public Task<IpcAckResponse> ResolveApprovalAsync(ApprovalResolveRequest request, CancellationToken ct = default) =>
         SendRequestAsync<ApprovalResolveRequest, IpcAckResponse>(
             IpcMessageTypes.ApprovalResolve,
@@ -390,8 +398,24 @@ public sealed class AegisPipeClient : IAsyncDisposable
             IpcMessageTypes.DaemonShutdown,
             new EmptyPayload(),
             IpcMessageTypes.Ack,
-            TimeSpan.FromMilliseconds(450),
+            TimeSpan.FromMilliseconds(2000),
             ct);
+
+    /// <summary>
+    /// Disables automatic reconnect/restart while keeping any active pipe connection
+    /// momentarily open so coordinated <c>daemon/shutdown</c> IPC can flush cleanly.
+    /// </summary>
+    public void PrepareForShutdown()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        _shuttingDown = true;
+        _desiredConnected = false;
+        _daemonLifecycle.DisableAutoRestart();
+    }
 
     public async Task DisableForShutdownAsync()
     {

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AegisX.Daemon.Configuration;
@@ -318,7 +319,8 @@ public sealed class Phase3ControlPlaneTests
             var reg = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest(
                 Name: "BillingWorker",
                 Path: nonCanonicalInputPath,
-                InitialAgentName: "Claude Code"));
+                InitialAgentName: "Claude Code",
+                AttachGuard: true));
 
             Assert.True(reg.Ok, reg.Error);
             Assert.NotNull(reg.Workspace);
@@ -516,8 +518,8 @@ public sealed class Phase3ControlPlaneTests
                 store, telemetryRepo, sessionRepo, proxyRepo, proxyLifecycle, approvalQueue, broadcaster, options,
                 NullLogger<WorkspacePolicyService>.Instance, cache);
 
-            var reg1 = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("ProjectOne", wsDir1, "Agent One"));
-            var reg2 = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("ProjectTwo", wsDir2, "Agent Two"));
+            var reg1 = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("ProjectOne", wsDir1, "Agent One", AttachGuard: true));
+            var reg2 = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("ProjectTwo", wsDir2, "Agent Two", AttachGuard: true));
 
             Assert.True(reg1.Ok, reg1.Error);
             Assert.True(reg2.Ok, reg2.Error);
@@ -1012,7 +1014,7 @@ public sealed class Phase3ControlPlaneTests
             using var ruleCmd = conn.CreateCommand();
             ruleCmd.CommandText = "SELECT COUNT(*) FROM guardrail_rules WHERE workspace_id = $id;";
             ruleCmd.Parameters.AddWithValue("$id", res.Workspace.Id);
-            Assert.Equal(3L, Convert.ToInt64(await ruleCmd.ExecuteScalarAsync()));
+            Assert.Equal(10L, Convert.ToInt64(await ruleCmd.ExecuteScalarAsync()));
         }
 
         // 1) Allow: safe read inside guarded project root.
@@ -1041,44 +1043,39 @@ public sealed class Phase3ControlPlaneTests
             CancellationToken.None);
         Assert.Equal(TelemetryDecision.Blocked, blockedDecision.TelemetryDecision);
 
-        // 3) RequireApproval (Ask User): write_file pauses on approvalQueue until approved/denied.
-        var writeTask = policyEval.EvaluateToolCallAsync(new ToolEvaluateRequest(
-            CallId: "guard-ask-allow",
+        // 3) Binary Agent Command Rules: write_file & execute_command default to Block cleanly,
+        //    and explicitly updating write_file -> Allow immediately allows writes.
+        var blockedWriteEval = await policyEval.EvaluateToolCallAsync(new ToolEvaluateRequest(
+            CallId: "guard-block-write",
             AgentId: agentId,
             Tool: "write_file",
             ArgumentsJson: JsonSerializer.Serialize(new { path = readmePath })));
+        Assert.Equal(TelemetryDecision.Blocked, blockedWriteEval.TelemetryDecision);
+        Assert.Equal("Block", blockedWriteEval.Decision);
 
-        PendingApprovalDto? pendingWrite = null;
-        for (int attempt = 0; attempt < 40 && pendingWrite is null; attempt++)
-        {
-            pendingWrite = approvalQueue.GetPendingApprovals().FirstOrDefault(p => p.Tool == "write_file");
-            if (pendingWrite is null) await Task.Delay(25);
-        }
-        Assert.NotNull(pendingWrite);
-        var approveAck = await approvalQueue.ResolveAsync(pendingWrite!.Id, "once");
-        Assert.True(approveAck.Ok, approveAck.Message);
-        var approvedWriteEval = await writeTask;
-        Assert.Equal(TelemetryDecision.Approved, approvedWriteEval.TelemetryDecision);
-        Assert.True(approvedWriteEval.IsFromAskPrompt);
-
-        var shellAskTask = policyEval.EvaluateToolCallAsync(new ToolEvaluateRequest(
-            CallId: "guard-ask-deny",
+        var blockedShellEval = await policyEval.EvaluateToolCallAsync(new ToolEvaluateRequest(
+            CallId: "guard-block-shell",
             AgentId: agentId,
             Tool: "execute_command",
-            ArgumentsJson: JsonSerializer.Serialize(new { command = "git status" })));
+            ArgumentsJson: JsonSerializer.Serialize(new { command = "npm run build" })));
+        Assert.Equal(TelemetryDecision.Blocked, blockedShellEval.TelemetryDecision);
+        Assert.Equal("Block", blockedShellEval.Decision);
 
-        PendingApprovalDto? pendingShell = null;
-        for (int attempt = 0; attempt < 40 && pendingShell is null; attempt++)
-        {
-            pendingShell = approvalQueue.GetPendingApprovals().FirstOrDefault(p => p.Tool == "execute_command");
-            if (pendingShell is null) await Task.Delay(25);
-        }
-        Assert.NotNull(pendingShell);
-        var denyAck = await approvalQueue.ResolveAsync(pendingShell!.Id, "deny");
-        Assert.True(denyAck.Ok, denyAck.Message);
-        var deniedShellEval = await shellAskTask;
-        Assert.Equal(TelemetryDecision.Blocked, deniedShellEval.TelemetryDecision);
-        Assert.True(deniedShellEval.IsFromAskPrompt);
+        var allowWriteAck = await svc.UpdateAgentRulesAsync(new AgentUpdateRulesRequest(
+            AgentId: agentId,
+            GuardAttached: true,
+            Permissions: [new ToolPermissionDto("write_file", "Write files", PolicyRuleDecision.Allow, IsCustomized: true)],
+            PathJailPatterns: res.Workspace.Agents[0].PathJailPatterns.ToList(),
+            ShellRegexPatterns: []));
+        Assert.True(allowWriteAck.Ok, allowWriteAck.Message);
+
+        var allowedWriteEval = await policyEval.EvaluateToolCallAsync(new ToolEvaluateRequest(
+            CallId: "guard-allow-write",
+            AgentId: agentId,
+            Tool: "write_file",
+            ArgumentsJson: JsonSerializer.Serialize(new { path = readmePath })));
+        Assert.Equal(TelemetryDecision.Allowed, allowedWriteEval.TelemetryDecision);
+        Assert.Equal("Allow", allowedWriteEval.Decision);
 
         // Toggle Guard OFF restores original .bak MCP configs seamlessly.
         var toggleOff = await svc.ToggleWorkspaceGuardAsync(new WorkspaceToggleGuardRequest(res.Workspace.Id, Enabled: false));
@@ -1314,19 +1311,11 @@ public sealed class Phase3ControlPlaneTests
             "c-block", agentId, "read_file", JsonSerializer.Serialize(new { path = envPath })));
         Assert.Equal(TelemetryDecision.Blocked, blockRes.TelemetryDecision);
 
-        // RequireApproval: write_file -> resolved once -> Approved
-        var writeTask = policyEval.EvaluateToolCallAsync(new ToolEvaluateRequest(
-            "c-ask", agentId, "write_file", JsonSerializer.Serialize(new { path = readmePath })));
-        PendingApprovalDto? pending = null;
-        for (int i = 0; i < 40 && pending is null; i++)
-        {
-            pending = approvalQueue.GetPendingApprovals().FirstOrDefault(
-                p => p.Tool == "write_file" && p.Arguments.Contains("README.md", StringComparison.OrdinalIgnoreCase));
-            if (pending is null) await Task.Delay(25);
-        }
-        Assert.NotNull(pending);
-        Assert.True((await approvalQueue.ResolveAsync(pending!.Id, "once")).Ok);
-        Assert.Equal(TelemetryDecision.Approved, (await writeTask).TelemetryDecision);
+        // Binary command rule enforcement: write_file defaults to Block in Projects & Rules
+        var writeRes = await policyEval.EvaluateToolCallAsync(new ToolEvaluateRequest(
+            "c-write-block", agentId, "write_file", JsonSerializer.Serialize(new { path = readmePath })));
+        Assert.Equal(TelemetryDecision.Blocked, writeRes.TelemetryDecision);
+        Assert.Equal("Block", writeRes.Decision);
 
         // Confirm verdict.recorded events arrived over NDJSON pipe stream.
         ms.Position = 0;
@@ -2485,9 +2474,17 @@ public sealed class Phase3ControlPlaneTests
         await guard.InitializeAsync();
         Assert.Equal(CliExecutionMode.Allow, guard.CurrentMode);
 
-        // 1. Switch Allow -> AskUser: pre-existing CLI (8001) must remain running uninterrupted.
+        // 1. Switch Allow -> AskUser: pre-existing CLI (8001) is suspended and emits IsAlreadyRunning = true; approving resumes it.
         await guard.SetModeAsync(CliExecutionMode.AskUser);
-        Assert.Empty(controller.SuspendedPids);
+        Assert.Contains(8001, controller.SuspendedPids);
+        Assert.DoesNotContain(8005, controller.SuspendedPids);
+        var existingPrompt = Assert.Single(
+            broadcaster.Events.Where(e => e.Type == IpcMessageTypes.CliGuardApprovalRequested)
+                .Select(e => (CliApprovalPromptDto)e.Payload));
+        Assert.Equal(8001, existingPrompt.Pid);
+        Assert.True(existingPrompt.IsAlreadyRunning);
+        Assert.True((await guard.DecidePendingAsync(new CliApprovalDecisionRequest(existingPrompt.RequestId, Allow: true))).Ok);
+        Assert.Contains(8001, controller.ResumedPids);
 
         var newCodex = new DetectedAgentDto(
             "detected-8002-codex", "Codex CLI", "codex", 8002, AgentRuntimeKind.Cloud,
@@ -2497,12 +2494,13 @@ public sealed class Phase3ControlPlaneTests
 
         await guard.EvaluateDiscoveredAgentsAsync(discovery.GetCachedSnapshot().Agents);
         Assert.Contains(8002, controller.SuspendedPids);
-        Assert.DoesNotContain(8001, controller.SuspendedPids);
 
-        var requestedPrompt = Assert.Single(
-            broadcaster.Events.Where(e => e.Type == IpcMessageTypes.CliGuardApprovalRequested)
-                .Select(e => (CliApprovalPromptDto)e.Payload));
+        var requestedPrompt = broadcaster.Events
+            .Where(e => e.Type == IpcMessageTypes.CliGuardApprovalRequested)
+            .Select(e => (CliApprovalPromptDto)e.Payload)
+            .Last();
         Assert.Equal(8002, requestedPrompt.Pid);
+        Assert.False(requestedPrompt.IsAlreadyRunning);
         Assert.Equal(500, requestedPrompt.ShellPid);
 
         // 2. User approves 8002 -> resumes 8002, and child 8003 inherits approval automatically without another prompt.
@@ -2515,7 +2513,7 @@ public sealed class Phase3ControlPlaneTests
             "OpenAI", null, [], [], @"C:\RepoB", "node.exe codex-mcp", false, null, null, null, null, [], t0,
             AgentArchetype: "Agentic CLI", ShellProcess: "pwsh.exe", ShellPid: 500);
         await guard.EvaluateDiscoveredAgentsAsync([existingCli, newCodex, codexChild, desktopApp]);
-        Assert.Single(broadcaster.Events, e => e.Type == IpcMessageTypes.CliGuardApprovalRequested);
+        Assert.Equal(2, broadcaster.Events.Count(e => e.Type == IpcMessageTypes.CliGuardApprovalRequested));
 
         // 3. Sibling CLI 8004 under same protected pwsh shell (500) must NOT inherit 8002's approval; denying 8004 terminates with message.
         var siblingGemini = new DetectedAgentDto(
@@ -2958,7 +2956,7 @@ public sealed class Phase3ControlPlaneTests
             NullLogger<WorkspacePolicyService>.Instance, cache, classFolderSync: classSync);
 
         // 1. Register preset-free workspace (0 agents, 3 Allow Basic Rules)
-        var reg = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("AppRepo", wsDir, ""));
+        var reg = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("AppRepo", wsDir, "", AttachGuard: true));
         Assert.True(reg.Ok, reg.Error);
         Assert.Empty(reg.Workspace!.Agents);
         Assert.Equal(3, reg.Workspace.BasicRules!.Count);
@@ -3061,7 +3059,7 @@ public sealed class Phase3ControlPlaneTests
             store, telemetryRepo, sessionRepo, proxyRepo, proxyLifecycle, approvalQueue, broadcaster, options,
             NullLogger<WorkspacePolicyService>.Instance, cache, classFolderSync: classSync);
 
-        var reg = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("SecRepo", wsDir, "Copilot CLI"));
+        var reg = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("SecRepo", wsDir, "Copilot CLI", AttachGuard: true));
         var wsId = reg.Workspace!.Id;
         var agentId = reg.Workspace.Agents[0].Id;
 
@@ -3134,7 +3132,7 @@ public sealed class Phase3ControlPlaneTests
             store, telemetryRepo, sessionRepo, proxyRepo, proxyLifecycle, approvalQueue, broadcaster, options,
             NullLogger<WorkspacePolicyService>.Instance, cache);
 
-        var reg = await policySvc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("MyApp", wsDir, "Antigravity CLI"));
+        var reg = await policySvc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("MyApp", wsDir, "Antigravity CLI", AttachGuard: true));
         Assert.True(reg.Ok, reg.Error);
         var ws = reg.Workspace!;
         var configuredAgent = ws.Agents[0];
@@ -3532,7 +3530,7 @@ public sealed class Phase3ControlPlaneTests
             policyEval, approvalQueue, workspacePolicy, proxyLifecycle, telemetryQuery, broadcaster,
             NullLogger<IpcRequestRouter>.Instance, discovery, guard);
 
-        var reg = await workspacePolicy.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("SoloMcpWorkspace", wsDir, "Claude Code"));
+        var reg = await workspacePolicy.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("SoloMcpWorkspace", wsDir, "Claude Code", AttachGuard: true));
         Assert.True(reg.Ok, reg.Error);
         var ws = reg.Workspace!;
         var agent = ws.Agents[0];
@@ -3637,7 +3635,7 @@ public sealed class Phase3ControlPlaneTests
             store, telemetryRepo, sessionRepo, proxyRepo, proxyLifecycle, approvalQueue, broadcaster, options,
             NullLogger<WorkspacePolicyService>.Instance, cache);
 
-        var reg = await workspacePolicy.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("GuardedToolsRepo", wsDir, "Claude Code"));
+        var reg = await workspacePolicy.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("GuardedToolsRepo", wsDir, "Claude Code", AttachGuard: true));
         Assert.True(reg.Ok, reg.Error);
         var agentId = reg.Workspace!.Agents[0].Id;
 
@@ -3679,30 +3677,24 @@ public sealed class Phase3ControlPlaneTests
         Assert.Equal("Block", fetchRes.Decision);
         Assert.Equal(TelemetryDecision.Blocked, fetchRes.TelemetryDecision);
 
-        // Ask tools: write_file & execute_command trigger approval prompts cleanly.
-        var writeTask = policyEval.EvaluateToolCallAsync(
-            new ToolEvaluateRequest("t-write", agentId, "write_file", JsonSerializer.Serialize(new { path = readmePath })));
-        PendingApprovalDto? writePending = null;
-        for (int i = 0; i < 40 && writePending is null; i++)
-        {
-            writePending = approvalQueue.GetPendingApprovals().FirstOrDefault(p => p.Tool == "write_file");
-            if (writePending is null) await Task.Delay(25);
-        }
-        Assert.NotNull(writePending);
-        Assert.True((await approvalQueue.ResolveAsync(writePending!.Id, "deny")).Ok);
-        Assert.Equal(TelemetryDecision.Blocked, (await writeTask).TelemetryDecision);
+        // Legacy Ask values submitted through UpdateAgentRulesAsync normalize cleanly to Block (binary Allow | Block).
+        var savedAgent = store.FindAgent(agentId)!.Value.Agent;
+        Assert.DoesNotContain(savedAgent.Permissions, p => p.Decision == PolicyRuleDecision.Ask);
+        Assert.Equal(PolicyRuleDecision.Block, savedAgent.Permissions.First(p => p.Tool == ToolActionMapper.WriteFile).Decision);
+        Assert.Equal(PolicyRuleDecision.Block, savedAgent.Permissions.First(p => p.Tool == ToolActionMapper.ExecuteCommand).Decision);
 
-        var execTask = policyEval.EvaluateToolCallAsync(
+        var writeRes = await policyEval.EvaluateToolCallAsync(
+            new ToolEvaluateRequest("t-write", agentId, "write_file", JsonSerializer.Serialize(new { path = readmePath })));
+        Assert.Equal("Block", writeRes.Decision);
+        Assert.Equal(TelemetryDecision.Blocked, writeRes.TelemetryDecision);
+        Assert.False(writeRes.IsFromAskPrompt);
+
+        var execRes = await policyEval.EvaluateToolCallAsync(
             new ToolEvaluateRequest("t-exec", agentId, "execute_command", JsonSerializer.Serialize(new { command = "dotnet test" })));
-        PendingApprovalDto? execPending = null;
-        for (int i = 0; i < 40 && execPending is null; i++)
-        {
-            execPending = approvalQueue.GetPendingApprovals().FirstOrDefault(p => p.Tool == "execute_command");
-            if (execPending is null) await Task.Delay(25);
-        }
-        Assert.NotNull(execPending);
-        Assert.True((await approvalQueue.ResolveAsync(execPending!.Id, "once")).Ok);
-        Assert.Equal(TelemetryDecision.Approved, (await execTask).TelemetryDecision);
+        Assert.Equal("Block", execRes.Decision);
+        Assert.Equal(TelemetryDecision.Blocked, execRes.TelemetryDecision);
+        Assert.False(execRes.IsFromAskPrompt);
+        Assert.Empty(approvalQueue.GetPendingApprovals());
     }
 
     [Fact]
@@ -3905,5 +3897,921 @@ public sealed class Phase3ControlPlaneTests
             e.Payload is CliApprovalPromptDto dto &&
             dto.Pid == 6510 &&
             dto.AgentName == "GitHub Copilot CLI");
+    }
+
+    [Fact]
+    public async Task CliExecutionGuardService_SwitchToAskUser_FreezesAlreadyRunningCliEmitsIsAlreadyRunningAndHandlesYesAndNo()
+    {
+        using var temp = new TempDirectoryScope("aegisx-askuser-already-running");
+        var options = Options.Create(new AegisOptions
+        {
+            Storage = new StorageOptions
+            {
+                VaultDirectory = temp.CreateSubdirectory("vault"),
+                TelemetryDatabasePath = Path.Combine(temp.Path, "telemetry.db"),
+                LogsDirectory = temp.CreateSubdirectory("logs")
+            }
+        });
+
+        using var connFactory = new SqliteConnectionFactory(options.Value.Storage.TelemetryDatabasePath, "WAL");
+        await new SchemaBootstrapper(connFactory, NullLogger<SchemaBootstrapper>.Instance).EnsureInitializedAsync();
+
+        var controller = new FakeProcessExecutionController();
+        var broadcaster = new RecordingBroadcaster();
+        var discovery = new FakeDiscoveryService();
+        var t0 = DateTimeOffset.UtcNow;
+
+        controller.SetProcess(500, "pwsh", 100, t0.AddMinutes(-10), isProtected: true);
+        controller.SetProcess(8201, "claude", 500, t0.AddMinutes(-2), isProtected: false);
+        controller.SetProcess(8202, "gemini", 500, t0.AddMinutes(-1), isProtected: false);
+        controller.SetProcess(8203, "npx", 8201, t0.AddMinutes(-1), isProtected: false);
+
+        var runningClaude = new DetectedAgentDto(
+            "detected-8201-claude", "Claude Code", "claude", 8201, AgentRuntimeKind.Cloud,
+            "Anthropic", null, [], [], @"C:\RepoOne", "claude.exe", false, null, null, null, null, [], t0,
+            AgentArchetype: "Agentic CLI", ShellProcess: "pwsh.exe", TerminalHost: "Windows Terminal", ShellPid: 500);
+        var runningGemini = new DetectedAgentDto(
+            "detected-8202-gemini", "Gemini CLI", "gemini", 8202, AgentRuntimeKind.Cloud,
+            "Google Gemini", null, [], [], @"C:\RepoTwo", "gemini.exe", false, null, null, null, null, [], t0,
+            AgentArchetype: "Agentic CLI", ShellProcess: "pwsh.exe", TerminalHost: "Windows Terminal", ShellPid: 500);
+        var mcpProcess = new DetectedAgentDto(
+            "detected-8203-mcp", "filesystem", "npx", 8203, AgentRuntimeKind.Cloud,
+            null, null, [], [], @"C:\RepoOne", "npx @modelcontextprotocol/server-filesystem", false, null, null, null, null, [], t0,
+            AgentArchetype: "MCP Server", IsMcpServer: true);
+        var pwshProcess = new DetectedAgentDto(
+            "detected-500-pwsh", "pwsh", "pwsh", 500, AgentRuntimeKind.Cloud,
+            null, null, [], [], @"C:\RepoOne", "pwsh.exe", false, null, null, null, null, [], t0,
+            AgentArchetype: "Agentic CLI");
+
+        discovery.SetSnapshot([runningClaude, runningGemini, mcpProcess, pwshProcess]);
+
+        var guard = new CliExecutionGuardService(
+            controller,
+            NullLogger<CliExecutionGuardService>.Instance,
+            connFactory,
+            discovery,
+            broadcaster: broadcaster);
+        await guard.InitializeAsync();
+
+        var state = await guard.SetModeAsync(CliExecutionMode.AskUser);
+        Assert.Equal(CliExecutionMode.AskUser, state.Mode);
+
+        // Both running Agentic CLI agents are frozen with IsAlreadyRunning=true; MCP Server and pwsh are untouched.
+        Assert.Contains(8201, controller.SuspendedPids);
+        Assert.Contains(8202, controller.SuspendedPids);
+        Assert.DoesNotContain(8203, controller.SuspendedPids);
+        Assert.DoesNotContain(500, controller.SuspendedPids);
+
+        var prompts = broadcaster.Events
+            .Where(e => e.Type == IpcMessageTypes.CliGuardApprovalRequested)
+            .Select(e => (CliApprovalPromptDto)e.Payload)
+            .ToList();
+        Assert.Equal(2, prompts.Count);
+        Assert.All(prompts, p => Assert.True(p.IsAlreadyRunning));
+        Assert.All(prompts, p => Assert.Equal(30, p.TimeoutSeconds));
+
+        var claudePrompt = Assert.Single(prompts, p => p.Pid == 8201);
+        var geminiPrompt = Assert.Single(prompts, p => p.Pid == 8202);
+
+        // Clicking Yes resumes 8201 cleanly.
+        var yesAck = await guard.DecidePendingAsync(new CliApprovalDecisionRequest(claudePrompt.RequestId, Allow: true));
+        Assert.True(yesAck.Ok);
+        Assert.Contains(8201, controller.ResumedPids);
+
+        // Clicking No stops 8202 with terminal message.
+        var noAck = await guard.DecidePendingAsync(new CliApprovalDecisionRequest(geminiPrompt.RequestId, Allow: false));
+        Assert.True(noAck.Ok);
+        Assert.Contains(controller.WrittenTerminations, w =>
+            w.Pid == 8202 && w.ShellPid == 500 && w.Message.Contains("was denied by user.", StringComparison.Ordinal));
+        Assert.Contains(8202, controller.TerminatedPids);
+    }
+
+    [Fact]
+    public async Task CliExecutionGuardService_UnansweredAskUserPrompt_AutoBlocksOnTimeoutAndBroadcastsTimeoutReason()
+    {
+        using var temp = new TempDirectoryScope("aegisx-askuser-timeout");
+        var options = Options.Create(new AegisOptions
+        {
+            Storage = new StorageOptions
+            {
+                VaultDirectory = temp.CreateSubdirectory("vault"),
+                TelemetryDatabasePath = Path.Combine(temp.Path, "telemetry.db"),
+                LogsDirectory = temp.CreateSubdirectory("logs")
+            }
+        });
+
+        using var connFactory = new SqliteConnectionFactory(options.Value.Storage.TelemetryDatabasePath, "WAL");
+        await new SchemaBootstrapper(connFactory, NullLogger<SchemaBootstrapper>.Instance).EnsureInitializedAsync();
+
+        var controller = new FakeProcessExecutionController();
+        var broadcaster = new RecordingBroadcaster();
+        var discovery = new FakeDiscoveryService();
+        var t0 = DateTimeOffset.UtcNow;
+
+        controller.SetProcess(500, "pwsh", 100, t0.AddMinutes(-5), isProtected: true);
+        controller.SetProcess(8301, "codex", 500, t0, isProtected: false);
+
+        var guard = new CliExecutionGuardService(
+            controller,
+            NullLogger<CliExecutionGuardService>.Instance,
+            connFactory,
+            discovery,
+            broadcaster: broadcaster,
+            approvalTimeout: TimeSpan.FromMilliseconds(180));
+        await guard.InitializeAsync();
+        await guard.SetModeAsync(CliExecutionMode.AskUser);
+
+        var launchAgent = new DetectedAgentDto(
+            "detected-8301-codex", "Codex CLI", "codex", 8301, AgentRuntimeKind.Cloud,
+            "OpenAI", null, [], [], @"C:\RepoTimeout", "codex.exe", false, null, null, null, null, [], t0,
+            AgentArchetype: "Agentic CLI", ShellProcess: "pwsh.exe", TerminalHost: "Windows Terminal", ShellPid: 500);
+        await guard.EvaluateDiscoveredAgentsAsync([launchAgent]);
+
+        var prompt = Assert.Single(
+            broadcaster.Events.Where(e => e.Type == IpcMessageTypes.CliGuardApprovalRequested)
+                .Select(e => (CliApprovalPromptDto)e.Payload));
+
+        // Wait for daemon timeout watcher to expire fail-closed.
+        CliApprovalResolvedEvent? resolved = null;
+        for (int i = 0; i < 40 && resolved is null; i++)
+        {
+            await Task.Delay(50);
+            resolved = broadcaster.Events
+                .Where(e => e.Type == IpcMessageTypes.CliGuardApprovalResolved)
+                .Select(e => (CliApprovalResolvedEvent)e.Payload)
+                .FirstOrDefault(r => r.RequestId == prompt.RequestId);
+        }
+
+        Assert.NotNull(resolved);
+        Assert.False(resolved!.Allowed);
+        Assert.Equal("timeout", resolved.Reason);
+        Assert.Contains(8301, controller.TerminatedPids);
+        Assert.Contains(controller.WrittenTerminations, w =>
+            w.Pid == 8301 &&
+            w.Message.Contains("was denied because the approval request timed out (no response).", StringComparison.Ordinal));
+        Assert.Empty(guard.GetModeState().PendingApprovals);
+    }
+
+    [Fact]
+    public async Task CliExecutionGuardService_DismissedNotification_ImmediatelyBlocksAndPrintsTerminalNotice()
+    {
+        using var temp = new TempDirectoryScope("aegisx-askuser-dismissed");
+        var options = Options.Create(new AegisOptions
+        {
+            Storage = new StorageOptions
+            {
+                VaultDirectory = temp.CreateSubdirectory("vault"),
+                TelemetryDatabasePath = Path.Combine(temp.Path, "telemetry.db"),
+                LogsDirectory = temp.CreateSubdirectory("logs")
+            }
+        });
+
+        using var connFactory = new SqliteConnectionFactory(options.Value.Storage.TelemetryDatabasePath, "WAL");
+        await new SchemaBootstrapper(connFactory, NullLogger<SchemaBootstrapper>.Instance).EnsureInitializedAsync();
+
+        var controller = new FakeProcessExecutionController();
+        var broadcaster = new RecordingBroadcaster();
+        var discovery = new FakeDiscoveryService();
+        var t0 = DateTimeOffset.UtcNow;
+
+        controller.SetProcess(500, "pwsh", 100, t0.AddMinutes(-5), isProtected: true);
+        controller.SetProcess(8401, "gemini", 500, t0, isProtected: false);
+
+        var guard = new CliExecutionGuardService(
+            controller,
+            NullLogger<CliExecutionGuardService>.Instance,
+            connFactory,
+            discovery,
+            broadcaster: broadcaster);
+        await guard.InitializeAsync();
+        await guard.SetModeAsync(CliExecutionMode.AskUser);
+
+        var cliDto = new DetectedAgentDto(
+            "detected-8401-gemini", "Gemini CLI", "gemini", 8401, AgentRuntimeKind.Cloud,
+            "Google Gemini", null, [], [], @"C:\RepoDismiss", "gemini.exe", false, null, null, null, null, [], t0,
+            AgentArchetype: "Agentic CLI", ShellProcess: "pwsh.exe", TerminalHost: "Windows Terminal", ShellPid: 500);
+        await guard.EvaluateDiscoveredAgentsAsync([cliDto]);
+
+        var prompt = Assert.Single(
+            broadcaster.Events.Where(e => e.Type == IpcMessageTypes.CliGuardApprovalRequested)
+                .Select(e => (CliApprovalPromptDto)e.Payload));
+
+        var ack = await guard.DecidePendingAsync(new CliApprovalDecisionRequest(prompt.RequestId, Allow: false, Reason: "dismissed"));
+        Assert.True(ack.Ok);
+        Assert.Contains(8401, controller.TerminatedPids);
+        Assert.Contains(controller.WrittenTerminations, w =>
+            w.Pid == 8401 &&
+            w.ShellPid == 500 &&
+            w.Message.Contains("approval notification was dismissed.", StringComparison.Ordinal));
+
+        var resolved = Assert.Single(
+            broadcaster.Events.Where(e => e.Type == IpcMessageTypes.CliGuardApprovalResolved)
+                .Select(e => (CliApprovalResolvedEvent)e.Payload));
+        Assert.False(resolved.Allowed);
+        Assert.Equal("dismissed", resolved.Reason);
+    }
+
+    [Fact]
+    public async Task CliExecutionGuardService_PreLaunchGate_HoldsUntilApprovedDeniesOnBlockAndTimesOutFailClosed()
+    {
+        var controller = new FakeProcessExecutionController();
+        var broadcaster = new RecordingBroadcaster();
+        var t0 = DateTimeOffset.UtcNow;
+
+        controller.SetProcess(500, "pwsh", 100, t0.AddMinutes(-5), isProtected: true);
+        controller.SetProcess(8501, "claude", 500, t0, isProtected: false);
+
+        var guard = new CliExecutionGuardService(
+            controller,
+            NullLogger<CliExecutionGuardService>.Instance,
+            broadcaster: broadcaster,
+            approvalTimeout: TimeSpan.FromMilliseconds(200));
+
+        // 1. Block mode denies pre-launch immediately.
+        await guard.SetModeAsync(CliExecutionMode.Block);
+        var blockedRes = await guard.EvaluatePreLaunchAsync(new CliPreLaunchRequest(8501, "claude.exe", "Claude Code", @"C:\RepoPre", "claude.exe", 500, "pwsh.exe"));
+        Assert.False(blockedRes.Allow);
+        Assert.Contains("is blocked by AegisX policy.", blockedRes.TerminalErrorMessage);
+
+        // 2. AskUser mode holds launch synchronously until DecidePendingAsync approves it.
+        await guard.SetModeAsync(CliExecutionMode.AskUser);
+        var heldTask = guard.EvaluatePreLaunchAsync(new CliPreLaunchRequest(8501, "claude.exe", "Claude Code", @"C:\RepoPre", "claude.exe", 500, "pwsh.exe"));
+
+        CliApprovalPromptDto? heldPrompt = null;
+        for (int i = 0; i < 20 && heldPrompt is null; i++)
+        {
+            await Task.Delay(15);
+            heldPrompt = broadcaster.Events
+                .Where(e => e.Type == IpcMessageTypes.CliGuardApprovalRequested)
+                .Select(e => (CliApprovalPromptDto)e.Payload)
+                .FirstOrDefault(p => p.Pid == 8501);
+        }
+
+        Assert.NotNull(heldPrompt);
+        Assert.False(heldPrompt!.IsAlreadyRunning);
+        Assert.False(heldTask.IsCompleted);
+
+        var ack = await guard.DecidePendingAsync(new CliApprovalDecisionRequest(heldPrompt.RequestId, Allow: true));
+        Assert.True(ack.Ok);
+        var allowRes = await heldTask;
+        Assert.True(allowRes.Allow);
+
+        // 3. Another unapproved launch under AskUser times out fail-closed.
+        controller.SetProcess(8502, "codex", 500, t0.AddSeconds(1), isProtected: false);
+        var timedOutRes = await guard.EvaluatePreLaunchAsync(new CliPreLaunchRequest(8502, "codex.exe", "Codex CLI", @"C:\RepoPre", "codex.exe", 500, "pwsh.exe"));
+        Assert.False(timedOutRes.Allow);
+        Assert.True(timedOutRes.TimedOut);
+        Assert.Contains("timed out (no response).", timedOutRes.TerminalErrorMessage);
+    }
+
+    [Fact]
+    public async Task CliExecutionGuardService_ConsecutiveSweepsAndChildProcesses_EmitSingleNotificationAndNoSpam()
+    {
+        var controller = new FakeProcessExecutionController();
+        var broadcaster = new RecordingBroadcaster();
+        var t0 = DateTimeOffset.UtcNow;
+
+        controller.SetProcess(500, "pwsh", 100, t0.AddMinutes(-5), isProtected: true);
+        controller.SetProcess(8601, "claude", 500, t0, isProtected: false);
+        controller.SetProcess(8602, "node", 8601, t0.AddMilliseconds(10), isProtected: false);
+
+        var guard = new CliExecutionGuardService(
+            controller,
+            NullLogger<CliExecutionGuardService>.Instance,
+            broadcaster: broadcaster,
+            approvalTimeout: TimeSpan.FromSeconds(5));
+        await guard.SetModeAsync(CliExecutionMode.AskUser);
+
+        var primaryDto = new DetectedAgentDto(
+            "detected-8601-claude", "Claude Code", "claude", 8601, AgentRuntimeKind.Cloud,
+            "Anthropic", null, [], [], @"C:\RepoSpam", "claude.exe", false, null, null, null, null, [], t0,
+            AgentArchetype: "Agentic CLI", ShellProcess: "pwsh.exe", TerminalHost: "Windows Terminal", ShellPid: 500);
+        var siblingSameFamily = new DetectedAgentDto(
+            "detected-8602-claude", "Claude Code", "claude", 8602, AgentRuntimeKind.Cloud,
+            "Anthropic", null, [], [], @"C:\RepoSpam", "node.exe", false, null, null, null, null, [], t0.AddMilliseconds(10),
+            AgentArchetype: "Agentic CLI", ShellProcess: "pwsh.exe", TerminalHost: "Windows Terminal", ShellPid: 500);
+
+        for (int i = 0; i < 5; i++)
+        {
+            await guard.EvaluateDiscoveredAgentsAsync([primaryDto, siblingSameFamily]);
+            await Task.Delay(35);
+        }
+
+        var prompts = broadcaster.Events
+            .Where(e => e.Type == IpcMessageTypes.CliGuardApprovalRequested)
+            .Select(e => (CliApprovalPromptDto)e.Payload)
+            .ToList();
+        Assert.Single(prompts);
+        Assert.Equal(8601, prompts[0].Pid);
+        Assert.Single(guard.GetModeState().PendingApprovals);
+    }
+
+    [Fact]
+    public async Task CliExecutionGuardService_DecideAllowAndDismiss_CancelTimeoutsAndBroadcastUiDeltas()
+    {
+        var controller = new FakeProcessExecutionController();
+        var broadcaster = new RecordingBroadcaster();
+        var t0 = DateTimeOffset.UtcNow;
+
+        controller.SetProcess(500, "pwsh", 100, t0.AddMinutes(-5), isProtected: true);
+        controller.SetProcess(8701, "gemini", 500, t0, isProtected: false);
+        controller.SetProcess(8702, "codex", 500, t0.AddSeconds(1), isProtected: false);
+
+        var guard = new CliExecutionGuardService(
+            controller,
+            NullLogger<CliExecutionGuardService>.Instance,
+            broadcaster: broadcaster,
+            approvalTimeout: TimeSpan.FromMilliseconds(220));
+        await guard.SetModeAsync(CliExecutionMode.AskUser);
+
+        var allowDto = new DetectedAgentDto(
+            "detected-8701-gemini", "Gemini CLI", "gemini", 8701, AgentRuntimeKind.Cloud,
+            "Google Gemini", null, [], [], @"C:\RepoDecide", "gemini.exe", false, null, null, null, null, [], t0,
+            AgentArchetype: "Agentic CLI", ShellProcess: "pwsh.exe", TerminalHost: "Windows Terminal", ShellPid: 500);
+        await guard.EvaluateDiscoveredAgentsAsync([allowDto]);
+
+        var allowPrompt = Assert.Single(
+            broadcaster.Events.Where(e => e.Type == IpcMessageTypes.CliGuardApprovalRequested)
+                .Select(e => (CliApprovalPromptDto)e.Payload));
+
+        var allowAck = await guard.DecideAsync(new CliApprovalDecisionRequest(allowPrompt.RequestId, Allow: true, Reason: "user_allowed", Decision: "Allow"));
+        Assert.True(allowAck.Ok);
+
+        // Wait past the 220 ms timeout to confirm timeout timer was atomically cancelled.
+        await Task.Delay(320);
+        Assert.DoesNotContain(8701, controller.TerminatedPids);
+        Assert.Contains(8701, controller.ResumedPids);
+        Assert.Contains(broadcaster.Events, e =>
+            e.Type == IpcMessageTypes.CliGuardApprovalResolved &&
+            e.Payload is CliApprovalResolvedEvent rev &&
+            rev.RequestId == allowPrompt.RequestId &&
+            rev.Allowed &&
+            rev.Decision == "Allow");
+        Assert.Contains(broadcaster.Events, e =>
+            e.Type == IpcMessageTypes.VerdictRecorded &&
+            e.Payload is TelemetryCallDto v &&
+            v.AgentName == "Gemini CLI" &&
+            v.Decision == TelemetryDecision.Allowed);
+        Assert.Contains(broadcaster.Events, e =>
+            e.Type == IpcMessageTypes.AgentUpdated &&
+            e.Payload is DetectedAgentDeltaEvent delta &&
+            delta.Agent.Pid == 8701);
+
+        var dismissDto = new DetectedAgentDto(
+            "detected-8702-codex", "Codex CLI", "codex", 8702, AgentRuntimeKind.Cloud,
+            "OpenAI", null, [], [], @"C:\RepoDecide", "codex.exe", false, null, null, null, null, [], t0.AddSeconds(1),
+            AgentArchetype: "Agentic CLI", ShellProcess: "pwsh.exe", TerminalHost: "Windows Terminal", ShellPid: 500);
+        await guard.EvaluateDiscoveredAgentsAsync([dismissDto]);
+
+        var dismissPrompt = broadcaster.Events
+            .Where(e => e.Type == IpcMessageTypes.CliGuardApprovalRequested)
+            .Select(e => (CliApprovalPromptDto)e.Payload)
+            .Single(p => p.Pid == 8702);
+
+        var dismissAck = await guard.DecideAsync(new CliApprovalDecisionRequest(dismissPrompt.RequestId, Allow: false, Reason: "dismissed", Decision: "Block"));
+        Assert.True(dismissAck.Ok);
+        Assert.Contains(8702, controller.TerminatedPids);
+        Assert.Contains(broadcaster.Events, e =>
+            e.Type == IpcMessageTypes.CliGuardApprovalResolved &&
+            e.Payload is CliApprovalResolvedEvent rev &&
+            rev.RequestId == dismissPrompt.RequestId &&
+            !rev.Allowed &&
+            rev.Decision == "Block" &&
+            rev.Reason == "dismissed");
+        Assert.Contains(broadcaster.Events, e =>
+            e.Type == IpcMessageTypes.AgentExited &&
+            e.Payload is AgentExitedEvent exited &&
+            exited.Pid == 8702);
+    }
+
+    [Fact]
+    public async Task CliExecutionGuardService_BeginShutdown_CancelsTimersResumesAgentsAndSuppressesFuturePrompts()
+    {
+        var controller = new FakeProcessExecutionController();
+        var broadcaster = new RecordingBroadcaster();
+        var t0 = DateTimeOffset.UtcNow;
+
+        controller.SetProcess(500, "pwsh", 100, t0.AddMinutes(-5), isProtected: true);
+        controller.SetProcess(8801, "claude", 500, t0, isProtected: false);
+        controller.SetProcess(8802, "gemini", 500, t0.AddSeconds(1), isProtected: false);
+
+        var guard = new CliExecutionGuardService(
+            controller,
+            NullLogger<CliExecutionGuardService>.Instance,
+            broadcaster: broadcaster,
+            approvalTimeout: TimeSpan.FromMilliseconds(200));
+        await guard.SetModeAsync(CliExecutionMode.AskUser);
+
+        var activeDto = new DetectedAgentDto(
+            "detected-8801-claude", "Claude Code", "claude", 8801, AgentRuntimeKind.Cloud,
+            "Anthropic", null, [], [], @"C:\RepoShutdown", "claude.exe", false, null, null, null, null, [], t0,
+            AgentArchetype: "Agentic CLI", ShellProcess: "pwsh.exe", TerminalHost: "Windows Terminal", ShellPid: 500);
+        await guard.EvaluateDiscoveredAgentsAsync([activeDto]);
+        Assert.Single(guard.GetModeState().PendingApprovals);
+
+        guard.BeginShutdown();
+
+        Assert.Empty(guard.GetModeState().PendingApprovals);
+        Assert.Contains(8801, controller.ResumedPids);
+        Assert.DoesNotContain(8801, controller.TerminatedPids);
+
+        for (int i = 0; i < 40 && !broadcaster.Events.Any(e =>
+            e.Type == IpcMessageTypes.CliGuardApprovalResolved &&
+            e.Payload is CliApprovalResolvedEvent rev &&
+            rev.Pid == 8801 &&
+            rev.Reason == "shutdown"); i++)
+        {
+            await Task.Delay(15);
+        }
+
+        Assert.Contains(broadcaster.Events, e =>
+            e.Type == IpcMessageTypes.CliGuardApprovalResolved &&
+            e.Payload is CliApprovalResolvedEvent rev &&
+            rev.Pid == 8801 &&
+            rev.Reason == "shutdown");
+
+        // Wait past original timeout and sweep another agent: nothing should block or emit prompts after shutdown.
+        await Task.Delay(280);
+        Assert.DoesNotContain(8801, controller.TerminatedPids);
+
+        var postShutdownDto = new DetectedAgentDto(
+            "detected-8802-gemini", "Gemini CLI", "gemini", 8802, AgentRuntimeKind.Cloud,
+            "Google Gemini", null, [], [], @"C:\RepoShutdown", "gemini.exe", false, null, null, null, null, [], t0.AddSeconds(1),
+            AgentArchetype: "Agentic CLI", ShellProcess: "pwsh.exe", TerminalHost: "Windows Terminal", ShellPid: 500);
+        await guard.EvaluateDiscoveredAgentsAsync([postShutdownDto]);
+
+        Assert.Single(broadcaster.Events, e => e.Type == IpcMessageTypes.CliGuardApprovalRequested);
+        Assert.Empty(guard.GetModeState().PendingApprovals);
+    }
+
+    [Fact]
+    public async Task RegisterWorkspace_ValidatesFolderOnly_AutoDerivesName_AndRespectsAttachGuardAndSafePreset()
+    {
+        using var temp = new TempDirectoryScope("aegisx-reg-validate");
+        var folderGuarded = temp.CreateSubdirectory("MyGuardedFolder");
+        var folderDetached = temp.CreateSubdirectory("MyDetachedFolder");
+        var filePath = temp.CreateFile("not-a-folder.txt", "hello");
+        var missingDir = Path.Combine(temp.Path, "DoesNotExist");
+
+        var options = Options.Create(new AegisOptions
+        {
+            Storage = new StorageOptions
+            {
+                VaultDirectory = temp.CreateSubdirectory("vault"),
+                TelemetryDatabasePath = Path.Combine(temp.Path, "telemetry.db"),
+                LogsDirectory = temp.CreateSubdirectory("logs")
+            }
+        });
+
+        using var connFactory = new SqliteConnectionFactory(options.Value.Storage.TelemetryDatabasePath, "WAL");
+        var bootstrapper = new SchemaBootstrapper(connFactory, NullLogger<SchemaBootstrapper>.Instance);
+        await bootstrapper.EnsureInitializedAsync();
+
+        var telemetryRepo = new TelemetryRepository(connFactory);
+        var sessionRepo = new SessionApprovalRepository(connFactory);
+        var proxyRepo = new ActiveProxyRepository(connFactory);
+        using var store = new WorkspaceGuardrailStore(options);
+        store.WarmUp();
+        var cache = new RuleSnapshotCache(store, NullLogger<RuleSnapshotCache>.Instance);
+        cache.ReloadFromStore();
+
+        var broadcaster = new IpcEventBroadcaster(NullLogger<IpcEventBroadcaster>.Instance);
+        var approvalQueue = new ApprovalQueueService(options, sessionRepo, broadcaster, NullLogger<ApprovalQueueService>.Instance);
+        var proxyLifecycle = new ProxyLifecycleService(proxyRepo, store, broadcaster, NullLogger<ProxyLifecycleService>.Instance);
+        var svc = new WorkspacePolicyService(
+            store, telemetryRepo, sessionRepo, proxyRepo, proxyLifecycle, approvalQueue, broadcaster, options,
+            NullLogger<WorkspacePolicyService>.Instance, cache);
+
+        // 1. Reject existing file path.
+        var fileReject = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("", filePath, "", AttachGuard: true, ApplySafePreset: true));
+        Assert.False(fileReject.Ok);
+        Assert.Equal("Add a folder, not a file.", fileReject.Error);
+
+        // 2. Reject missing directory path.
+        var missingReject = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("", missingDir, "", AttachGuard: true, ApplySafePreset: true));
+        Assert.False(missingReject.Ok);
+        Assert.Equal("Folder doesn't exist.", missingReject.Error);
+
+        // 3. Register with blank Name + AttachGuard=true + ApplySafePreset=true -> auto-derives folder name and applies Safe preset.
+        var regGuarded = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest(
+            Name: "",
+            Path: $"\"{folderGuarded}{Path.DirectorySeparatorChar}\"",
+            InitialAgentName: "Claude Code",
+            AttachGuard: true,
+            ApplySafePreset: true));
+        Assert.True(regGuarded.Ok, regGuarded.Error);
+        Assert.Equal("MyGuardedFolder", regGuarded.Workspace!.Name);
+        Assert.True(regGuarded.Workspace.IsGuardAttached);
+        Assert.All(regGuarded.Workspace.BasicRules!, r => Assert.Equal(PolicyRuleDecision.Allow, r.Decision));
+        var guardedAgent = Assert.Single(regGuarded.Workspace.Agents);
+        Assert.True(guardedAgent.GuardAttached);
+        Assert.All(
+            guardedAgent.Permissions.Where(p => ToolActionMapper.IsAgentCommandRuleTool(p.Tool)),
+            p => Assert.Equal(PolicyRuleDecision.Block, p.Decision));
+
+        // 4. Register with AttachGuard=false -> registers detached.
+        var regDetached = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest(
+            Name: "",
+            Path: folderDetached,
+            InitialAgentName: "",
+            AttachGuard: false,
+            ApplySafePreset: false));
+        Assert.True(regDetached.Ok, regDetached.Error);
+        Assert.Equal("MyDetachedFolder", regDetached.Workspace!.Name);
+        Assert.False(regDetached.Workspace.IsGuardAttached);
+    }
+
+    [Fact]
+    public async Task VaultIntegrity_LegacyV3Vault_WithoutWarmUp_VerifiesCleanlyAndUpgradesAtomicallyOnNextRegister()
+    {
+        using var temp = new TempDirectoryScope("aegisx-v3-upgrade-nowarmup");
+        var legacyDir = temp.CreateSubdirectory("LegacyRepo");
+        var secondDir = temp.CreateSubdirectory("SecondRepo");
+        var vaultDir = temp.CreateSubdirectory("vault");
+
+        CreateSyntheticPreRefactorV3Vault(vaultDir, "ws-legacyv3", "LegacyRepo", legacyDir, "ag-legacyv3", "Claude Code");
+
+        var options = Options.Create(new AegisOptions
+        {
+            Storage = new StorageOptions
+            {
+                VaultDirectory = vaultDir,
+                TelemetryDatabasePath = Path.Combine(temp.Path, "telemetry.db"),
+                LogsDirectory = temp.CreateSubdirectory("logs")
+            }
+        });
+
+        using var connFactory = new SqliteConnectionFactory(options.Value.Storage.TelemetryDatabasePath, "WAL");
+        await new SchemaBootstrapper(connFactory, NullLogger<SchemaBootstrapper>.Instance).EnsureInitializedAsync();
+
+        var telemetryRepo = new TelemetryRepository(connFactory);
+        var sessionRepo = new SessionApprovalRepository(connFactory);
+        var proxyRepo = new ActiveProxyRepository(connFactory);
+        var boundaryRepo = new WorkspaceBoundaryRepository(connFactory);
+
+        // Open fresh store WITHOUT calling WarmUp(): raw v3 verify must succeed before post-verify normalization runs.
+        string secondWsId;
+        using (var store = new WorkspaceGuardrailStore(options))
+        {
+            Assert.True(store.VerifyIntegrity(out var verifyErr), verifyErr);
+            Assert.False(store.IsTamperedDenyAll);
+
+            var loadedBeforeRegister = store.LoadAllWorkspaces();
+            var legacyWs = Assert.Single(loadedBeforeRegister);
+            Assert.Equal("ws-legacyv3", legacyWs.Id);
+            var legacyAgent = Assert.Single(legacyWs.Agents);
+            Assert.True(legacyAgent.OverrideBasicRules);
+            Assert.All(
+                ToolActionMapper.AgentCommandTools,
+                tool => Assert.Contains(legacyAgent.Permissions, p =>
+                    string.Equals(p.Tool, tool, StringComparison.OrdinalIgnoreCase) &&
+                    p.Decision is PolicyRuleDecision.Allow or PolicyRuleDecision.Block));
+
+            var cache = new RuleSnapshotCache(store, NullLogger<RuleSnapshotCache>.Instance);
+            cache.ReloadFromStore();
+            var broadcaster = new IpcEventBroadcaster(NullLogger<IpcEventBroadcaster>.Instance);
+            var approvalQueue = new ApprovalQueueService(options, sessionRepo, broadcaster, NullLogger<ApprovalQueueService>.Instance);
+            var proxyLifecycle = new ProxyLifecycleService(proxyRepo, store, broadcaster, NullLogger<ProxyLifecycleService>.Instance);
+            var svc = new WorkspacePolicyService(
+                store, telemetryRepo, sessionRepo, proxyRepo, proxyLifecycle, approvalQueue, broadcaster, options,
+                NullLogger<WorkspacePolicyService>.Instance, cache, boundaryRepository: boundaryRepo);
+
+            var reg2 = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("SecondRepo", secondDir, ""));
+            Assert.True(reg2.Ok, reg2.Error);
+            secondWsId = reg2.Workspace!.Id;
+            Assert.Empty(reg2.Workspace.Agents);
+        }
+
+        // Manifest must now be Version 4 with v4 digests for both legacy & newly registered workspaces (zero mixed v3/v4).
+        using (var manifestDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(vaultDir, "vault.manifest.aegisx"))))
+        {
+            Assert.Equal(4, manifestDoc.RootElement.GetProperty("Version").GetInt32());
+            var digests = manifestDoc.RootElement.GetProperty("ProjectDigests");
+            Assert.True(digests.TryGetProperty("ws-legacyv3", out _));
+            Assert.True(digests.TryGetProperty(secondWsId, out _));
+        }
+
+        using (var freshCore = new SecureGuardrailStore(vaultDir))
+        {
+            Assert.True(freshCore.VerifyIntegrity(out var err), err);
+            Assert.True(freshCore.TryLoadAllProjectsVerified(out var all, out var loadErr), loadErr);
+            Assert.Equal(2, all.Count);
+        }
+
+        using (var freshDaemon = new WorkspaceGuardrailStore(options))
+        {
+            freshDaemon.WarmUp();
+            Assert.True(freshDaemon.VerifyIntegrity(out var err), err);
+            Assert.False(freshDaemon.IsTamperedDenyAll);
+            Assert.Equal(2, freshDaemon.LoadAllWorkspaces().Count);
+        }
+
+        // Flip 1 byte in the upgraded legacy workspace file -> fail-closed tamper detection must still trigger.
+        var targetFile = Path.Combine(vaultDir, "projects", "ws-legacyv3.aegisx");
+        File.SetAttributes(targetFile, FileAttributes.Normal);
+        var raw = File.ReadAllBytes(targetFile);
+        raw[^1] ^= 0xFF;
+        File.WriteAllBytes(targetFile, raw);
+
+        using (var tamperedStore = new WorkspaceGuardrailStore(options))
+        {
+            Assert.False(tamperedStore.VerifyIntegrity(out var tamperErr));
+            Assert.False(string.IsNullOrWhiteSpace(tamperErr));
+            Assert.True(tamperedStore.IsTamperedDenyAll);
+        }
+    }
+
+    [Fact]
+    public async Task VaultIntegrity_LegacyV3Vault_WithWarmUp_AndEmptyAgentRegistration_PassesAndDetectsPreUpgradeTamper()
+    {
+        using var temp = new TempDirectoryScope("aegisx-v3-upgrade-warmup");
+        var legacyDir = temp.CreateSubdirectory("LegacyRepo");
+        var secondDir = temp.CreateSubdirectory("SecondEmptyAgentRepo");
+        var vaultDir = temp.CreateSubdirectory("vault");
+
+        CreateSyntheticPreRefactorV3Vault(vaultDir, "ws-legacywarm", "LegacyRepo", legacyDir, "ag-legacywarm", "Claude Code");
+
+        var options = Options.Create(new AegisOptions
+        {
+            Storage = new StorageOptions
+            {
+                VaultDirectory = vaultDir,
+                TelemetryDatabasePath = Path.Combine(temp.Path, "telemetry.db"),
+                LogsDirectory = temp.CreateSubdirectory("logs")
+            }
+        });
+
+        using var connFactory = new SqliteConnectionFactory(options.Value.Storage.TelemetryDatabasePath, "WAL");
+        await new SchemaBootstrapper(connFactory, NullLogger<SchemaBootstrapper>.Instance).EnsureInitializedAsync();
+
+        var telemetryRepo = new TelemetryRepository(connFactory);
+        var sessionRepo = new SessionApprovalRepository(connFactory);
+        var proxyRepo = new ActiveProxyRepository(connFactory);
+        var boundaryRepo = new WorkspaceBoundaryRepository(connFactory);
+
+        using (var store = new WorkspaceGuardrailStore(options))
+        {
+            store.WarmUp();
+            Assert.False(store.IsTamperedDenyAll);
+            Assert.True(store.VerifyIntegrity(out var warmErr), warmErr);
+
+            using (var manifestDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(vaultDir, "vault.manifest.aegisx"))))
+            {
+                Assert.Equal(4, manifestDoc.RootElement.GetProperty("Version").GetInt32());
+            }
+
+            var cache = new RuleSnapshotCache(store, NullLogger<RuleSnapshotCache>.Instance);
+            cache.ReloadFromStore();
+            var broadcaster = new IpcEventBroadcaster(NullLogger<IpcEventBroadcaster>.Instance);
+            var approvalQueue = new ApprovalQueueService(options, sessionRepo, broadcaster, NullLogger<ApprovalQueueService>.Instance);
+            var proxyLifecycle = new ProxyLifecycleService(proxyRepo, store, broadcaster, NullLogger<ProxyLifecycleService>.Instance);
+            var svc = new WorkspacePolicyService(
+                store, telemetryRepo, sessionRepo, proxyRepo, proxyLifecycle, approvalQueue, broadcaster, options,
+                NullLogger<WorkspacePolicyService>.Instance, cache, boundaryRepository: boundaryRepo);
+
+            var reg = await svc.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("SecondEmptyAgentRepo", secondDir, ""));
+            Assert.True(reg.Ok, reg.Error);
+        }
+
+        // Now test pre-upgrade byte tampering on a separate un-upgraded v3 vault: must still fail closed.
+        var tamperedVaultDir = temp.CreateSubdirectory("tampered-v3-vault");
+        CreateSyntheticPreRefactorV3Vault(tamperedVaultDir, "ws-v3bad", "LegacyRepo", legacyDir, "ag-v3bad", "Claude Code");
+        var badFile = Path.Combine(tamperedVaultDir, "projects", "ws-v3bad.aegisx");
+        File.SetAttributes(badFile, FileAttributes.Normal);
+        var bytes = File.ReadAllBytes(badFile);
+        bytes[^1] ^= 0xAA;
+        File.WriteAllBytes(badFile, bytes);
+
+        using var badStore = new WorkspaceGuardrailStore(tamperedVaultDir);
+        Assert.False(badStore.VerifyIntegrity(out var badErr));
+        Assert.False(string.IsNullOrWhiteSpace(badErr));
+        Assert.True(badStore.IsTamperedDenyAll);
+    }
+
+    private static void CreateSyntheticPreRefactorV3Vault(
+        string vaultDir,
+        string wsId,
+        string wsName,
+        string wsPath,
+        string agentId,
+        string agentName)
+    {
+        // Initialize keys via store first.
+        using (var seed = new SecureGuardrailStore(vaultDir))
+        {
+            seed.WarmUp();
+            var ws = new ProjectWorkspace
+            {
+                Id = wsId,
+                Name = wsName,
+                Path = wsPath,
+                IsGuardAttached = true,
+                BasicRules = ToolActionMapper.CreateDefaultBasicRules()
+            };
+            seed.SaveProject(ws);
+        }
+
+        var canonicalPath = Path.GetFullPath(wsPath.TrimEnd('\\'));
+        byte[] masterKey = UnprotectVaultKey(
+            File.ReadAllBytes(Path.Combine(vaultDir, "vault.key.aegisx")),
+            Encoding.UTF8.GetBytes("AegisX.GuardrailStore.v1"));
+        byte[] hmacKey = UnprotectVaultKey(
+            File.ReadAllBytes(Path.Combine(vaultDir, "vault.hmac.key.aegisx")),
+            Encoding.UTF8.GetBytes("AegisX.VaultHmac.v1"));
+
+        var jsonOpts = new JsonSerializerOptions
+        {
+            WriteIndented = false,
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+        };
+        var canonicalJsonOpts = new JsonSerializerOptions
+        {
+            WriteIndented = false,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+        };
+
+        // Pre-refactor v3 record: omitted OverrideBasicRules (null on deserialize), Ask decisions, <7 command rules,
+        // and customized basic rule (IsCustomized = true on read_file).
+        var legacyProjectRecord = new
+        {
+            Id = wsId,
+            Name = wsName,
+            Path = canonicalPath,
+            FutureAccessToken = (string?)null,
+            IsGuardAttached = true,
+            GuardEnabled = true,
+            BasicRules = new[]
+            {
+                new { Tool = "read_file", Scope = "Read files in project", Decision = "Allow", IsCustomized = false },
+                new { Tool = "list_directory", Scope = "List directories in project", Decision = "Allow", IsCustomized = false },
+                new { Tool = "search_file", Scope = "Search files and text in project", Decision = "Allow", IsCustomized = false }
+            },
+            UpdatedUtc = DateTimeOffset.UtcNow,
+            Agents = new[]
+            {
+                new
+                {
+                    Id = agentId,
+                    Name = agentName,
+                    ShortName = "Claude",
+                    ProjectId = wsId,
+                    ProjectName = wsName,
+                    WorkspacePath = canonicalPath,
+                    GuardAttached = true,
+                    Connected = false,
+                    Permissions = new[]
+                    {
+                        new { Tool = "read_file", Scope = "Read files in project", Decision = "Block", IsCustomized = true },
+                        new { Tool = "write_file", Scope = "Write workspace files", Decision = "Ask", IsCustomized = true },
+                        new { Tool = "execute_command", Scope = "Run shell commands", Decision = "Ask", IsCustomized = true }
+                    },
+                    PathJailPatterns = new[] { $"{canonicalPath}\\**" },
+                    ShellRegexPatterns = new[] { @"^rm\s+-rf" }
+                }
+            }
+        };
+
+        var projFile = Path.Combine(vaultDir, "projects", $"{wsId}.aegisx");
+        WriteTestVaultAegisV2File(projFile, JsonSerializer.SerializeToUtf8Bytes(legacyProjectRecord, jsonOpts), masterKey, $"project:{wsId}");
+
+        var indexRecord = new { WorkspaceIds = new[] { wsId } };
+        var idxFile = Path.Combine(vaultDir, "workspaces.index.aegisx");
+        WriteTestVaultAegisV2File(idxFile, JsonSerializer.SerializeToUtf8Bytes(indexRecord, jsonOpts), masterKey, "index");
+
+        // Pre-refactor v3 canonical digest (computed WITHOUT OverrideBasicRules property!)
+        var canonicalV3Payload = new
+        {
+            id = wsId,
+            name = wsName,
+            path = canonicalPath,
+            futureAccessToken = string.Empty,
+            isGuardAttached = true,
+            guardEnabled = true,
+            basicRules = new[]
+            {
+                new { tool = "list_directory", scope = "List directories in project", decision = "Allow" },
+                new { tool = "read_file", scope = "Read files in project", decision = "Allow" },
+                new { tool = "search_file", scope = "Search files and text in project", decision = "Allow" }
+            },
+            agents = new[]
+            {
+                new
+                {
+                    id = agentId,
+                    name = agentName,
+                    shortName = "Claude",
+                    guardAttached = true,
+                    permissions = new[]
+                    {
+                        new { tool = "execute_command", scope = "Run shell commands", decision = "Ask", isCustomized = true },
+                        new { tool = "read_file", scope = "Read files in project", decision = "Block", isCustomized = true },
+                        new { tool = "write_file", scope = "Write workspace files", decision = "Ask", isCustomized = true }
+                    },
+                    pathJailPatterns = new[] { $"{canonicalPath}\\**" },
+                    shellRegexPatterns = new[] { @"^rm\s+-rf" }
+                }
+            }
+        };
+
+        string projectDigestHex = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(canonicalV3Payload, canonicalJsonOpts))).ToUpperInvariant();
+        string indexDigestHex = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { wsId }, canonicalJsonOpts))).ToUpperInvariant();
+        string hmacInput = $"v=3|idx={indexDigestHex}|{wsId}={projectDigestHex}";
+        string hmacHex = Convert.ToHexString(HMACSHA256.HashData(hmacKey, Encoding.UTF8.GetBytes(hmacInput)));
+
+        var v3Manifest = new
+        {
+            Version = 3,
+            IndexDigestHex = indexDigestHex,
+            ProjectDigests = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [wsId] = projectDigestHex },
+            IndexSha256 = (string?)null,
+            ProjectHashes = (Dictionary<string, string>?)null,
+            HmacHex = hmacHex
+        };
+
+        var manifestPath = Path.Combine(vaultDir, "vault.manifest.aegisx");
+        File.SetAttributes(manifestPath, FileAttributes.Normal);
+        File.WriteAllBytes(manifestPath, JsonSerializer.SerializeToUtf8Bytes(v3Manifest, jsonOpts));
+    }
+
+    private static void WriteTestVaultAegisV2File(string filePath, byte[] plaintext, byte[] masterKey, string aadContext)
+    {
+        if (File.Exists(filePath))
+        {
+            File.SetAttributes(filePath, FileAttributes.Normal);
+        }
+
+        byte[] salt = RandomNumberGenerator.GetBytes(16);
+        byte[] nonce = RandomNumberGenerator.GetBytes(12);
+        byte[] subKey = new byte[32];
+        byte[] ciphertext = new byte[plaintext.Length];
+        byte[] tag = new byte[16];
+        byte[] aad = Encoding.UTF8.GetBytes(aadContext);
+        byte[] info = Encoding.UTF8.GetBytes($"aegisx:v2:{aadContext}");
+        HKDF.DeriveKey(HashAlgorithmName.SHA256, masterKey, subKey, salt, info);
+        using (var aes = new AesGcm(subKey, 16))
+        {
+            aes.Encrypt(nonce, plaintext, ciphertext, tag, aad);
+        }
+
+        using var ms = new MemoryStream();
+        using (var writer = new BinaryWriter(ms, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write("AEGX2"u8.ToArray());
+            writer.Write((byte)2);
+            writer.Write(salt);
+            writer.Write(nonce);
+            writer.Write(tag);
+            writer.Write(ciphertext.Length);
+            writer.Write(ciphertext);
+        }
+
+        File.WriteAllBytes(filePath, ms.ToArray());
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TEST_DATA_BLOB
+    {
+        public int cbData;
+        public IntPtr pbData;
+    }
+
+    [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool CryptUnprotectData(
+        ref TEST_DATA_BLOB pDataIn,
+        IntPtr ppszDataDescr,
+        ref TEST_DATA_BLOB pOptionalEntropy,
+        IntPtr pvReserved,
+        IntPtr pPromptStruct,
+        uint dwFlags,
+        out TEST_DATA_BLOB pDataOut);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr LocalFree(IntPtr hMem);
+
+    private static byte[] UnprotectVaultKey(byte[] wrapped, byte[] entropy)
+    {
+        var inBlob = new TEST_DATA_BLOB { cbData = wrapped.Length, pbData = Marshal.AllocHGlobal(wrapped.Length) };
+        var entBlob = new TEST_DATA_BLOB { cbData = entropy.Length, pbData = Marshal.AllocHGlobal(entropy.Length) };
+        TEST_DATA_BLOB outBlob = default;
+        Marshal.Copy(wrapped, 0, inBlob.pbData, wrapped.Length);
+        Marshal.Copy(entropy, 0, entBlob.pbData, entropy.Length);
+        try
+        {
+            if (!CryptUnprotectData(ref inBlob, IntPtr.Zero, ref entBlob, IntPtr.Zero, IntPtr.Zero, 0x1, out outBlob))
+            {
+                throw new CryptographicException($"CryptUnprotectData failed: {Marshal.GetLastWin32Error()}");
+            }
+
+            byte[] output = new byte[outBlob.cbData];
+            Marshal.Copy(outBlob.pbData, output, 0, output.Length);
+            return output;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(inBlob.pbData);
+            Marshal.FreeHGlobal(entBlob.pbData);
+            if (outBlob.pbData != IntPtr.Zero) LocalFree(outBlob.pbData);
+        }
     }
 }

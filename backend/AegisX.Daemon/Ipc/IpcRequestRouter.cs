@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AegisX.Daemon.Contracts;
 using AegisX.Daemon.Services;
+using AegisX.Daemon.Workers;
 using AegisX.Models;
 using AegisX.Services;
 using Microsoft.Extensions.Hosting;
@@ -24,6 +25,8 @@ public sealed class IpcRequestRouter
     private readonly IWorkspaceGuardrailStore? _guardrailStore;
     private readonly StartupRegistrationService? _startupService;
     private readonly IHostApplicationLifetime? _hostLifetime;
+    private readonly DaemonShutdownCoordinator? _shutdownCoordinator;
+    private readonly AgentDiscoveryWorker? _discoveryWorker;
 
     public IpcRequestRouter(
         IPolicyEvaluationService policyEvaluation,
@@ -39,7 +42,9 @@ public sealed class IpcRequestRouter
         IRuleSnapshotCache? ruleCache = null,
         IWorkspaceGuardrailStore? guardrailStore = null,
         StartupRegistrationService? startupService = null,
-        IHostApplicationLifetime? hostLifetime = null)
+        IHostApplicationLifetime? hostLifetime = null,
+        DaemonShutdownCoordinator? shutdownCoordinator = null,
+        AgentDiscoveryWorker? discoveryWorker = null)
     {
         _policyEvaluation = policyEvaluation ?? throw new ArgumentNullException(nameof(policyEvaluation));
         _approvalQueue = approvalQueue ?? throw new ArgumentNullException(nameof(approvalQueue));
@@ -55,15 +60,40 @@ public sealed class IpcRequestRouter
         _guardrailStore = guardrailStore;
         _startupService = startupService;
         _hostLifetime = hostLifetime;
+        _shutdownCoordinator = shutdownCoordinator;
+        _discoveryWorker = discoveryWorker;
     }
+
+    public Task<IpcEnvelope> RouteAsync(
+        string connectionId,
+        NdjsonPipeStream pipeStream,
+        IpcEnvelope request,
+        CancellationToken ct = default) =>
+        RouteAsync(connectionId, pipeStream, request, PipeCallerTrustLevel.TrustedControl, ct);
 
     public async Task<IpcEnvelope> RouteAsync(
         string connectionId,
         NdjsonPipeStream pipeStream,
         IpcEnvelope request,
+        PipeCallerTrustLevel callerTrustLevel,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (!NamedPipeCallerVerifier.IsRouteAuthorized(callerTrustLevel, request.Type))
+        {
+            _logger.LogWarning(
+                "Blocked unauthorized IPC route '{MessageType}' on {ConnectionId} for caller trust level {TrustLevel}.",
+                request.Type,
+                connectionId,
+                callerTrustLevel);
+            return IpcEnvelope.CreateReply(
+                request.Id,
+                IpcMessageTypes.Ack,
+                new IpcAckResponse(
+                    false,
+                    $"UnauthorizedCaller: trust level '{callerTrustLevel}' cannot invoke '{request.Type}'."));
+        }
 
         try
         {
@@ -235,6 +265,15 @@ public sealed class IpcRequestRouter
                     return IpcEnvelope.CreateReply(request.Id, IpcMessageTypes.Ack, ack);
                 }
 
+                case IpcMessageTypes.AgentApplySafePreset:
+                {
+                    var payload = request.DeserializePayload<AgentApplySafePresetRequest>();
+                    var response = payload is null
+                        ? new WorkspaceMutationResponse(false, Error: "Invalid agent/apply-safe-preset payload.")
+                        : await _workspacePolicy.ApplySafePresetAsync(payload, ct).ConfigureAwait(false);
+                    return IpcEnvelope.CreateReply(request.Id, IpcMessageTypes.WorkspaceRegistered, response);
+                }
+
                 case IpcMessageTypes.TelemetryQuery:
                 {
                     var payload = request.DeserializePayload<TelemetryQueryRequest>()
@@ -316,8 +355,28 @@ public sealed class IpcRequestRouter
                     var payload = request.DeserializePayload<CliApprovalDecisionRequest>();
                     var ack = payload is null
                         ? new IpcAckResponse(false, "Invalid cli-guard/decide payload.")
-                        : await _cliExecutionGuard.DecidePendingAsync(payload, ct).ConfigureAwait(false);
+                        : await _cliExecutionGuard.DecideAsync(payload, ct).ConfigureAwait(false);
                     return IpcEnvelope.CreateReply(request.Id, IpcMessageTypes.Ack, ack);
+                }
+
+                case IpcMessageTypes.CliGuardPreLaunch:
+                {
+                    if (_cliExecutionGuard is null)
+                    {
+                        return IpcEnvelope.CreateReply(
+                            request.Id,
+                            IpcMessageTypes.CliGuardPreLaunchResult,
+                            new CliPreLaunchResponse(true, "CLI execution guard service is unavailable."));
+                    }
+
+                    var payload = request.DeserializePayload<CliPreLaunchRequest>();
+                    var response = payload is null
+                        ? new CliPreLaunchResponse(
+                            Allow: false,
+                            Reason: "invalid_payload",
+                            TerminalErrorMessage: "[AegisX Guardrail] Blocked: invalid cli-guard/pre-launch payload.")
+                        : await _cliExecutionGuard.EvaluatePreLaunchAsync(payload, ct).ConfigureAwait(false);
+                    return IpcEnvelope.CreateReply(request.Id, IpcMessageTypes.CliGuardPreLaunchResult, response);
                 }
 
                 case IpcMessageTypes.TrayGetState:
@@ -341,13 +400,36 @@ public sealed class IpcRequestRouter
                 case IpcMessageTypes.DaemonShutdown:
                 case IpcMessageTypes.TrayShutdownDaemon:
                 {
+                    // Halt CLI policy prompts, 30s timers, and discovery sweeps FIRST before clearing NTFS ACEs.
+                    _cliExecutionGuard?.BeginShutdown();
+                    _discoveryWorker?.StopForShutdown();
+
+                    if (_shutdownCoordinator is not null)
+                    {
+                        await _shutdownCoordinator.ExecuteCleanShutdownAsync().ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await _workspacePolicy.CancelAndDrainPendingWorkspaceSyncsAsync(CancellationToken.None)
+                            .ConfigureAwait(false);
+                    }
+
                     if (_hostLifetime is not null)
                     {
                         var lifetime = _hostLifetime;
                         _ = Task.Run(async () =>
                         {
                             await Task.Delay(75, CancellationToken.None).ConfigureAwait(false);
-                            lifetime.StopApplication();
+                            try
+                            {
+                                lifetime.StopApplication();
+                            }
+                            catch
+                            {
+                            }
+
+                            await Task.Delay(300, CancellationToken.None).ConfigureAwait(false);
+                            Environment.Exit(0);
                         });
                     }
 
@@ -506,7 +588,7 @@ public sealed class IpcRequestRouter
             }
         }
 
-        var guardedWorkspaces = matchedWorkspaces.Where(w => w.IsGuardAttached).ToList();
+        var guardedWorkspaces = matchedWorkspaces.Where(w => w.EffectiveGuardAttached).ToList();
         if (guardedWorkspaces.Count == 0)
         {
             bool anyMatchedButDetached = matchedWorkspaces.Count > 0;
@@ -530,15 +612,11 @@ public sealed class IpcRequestRouter
 
             foreach (var matchedWorkspace in guardedWorkspaces)
             {
-                var matchedName = matchedAgent?.Name ?? payload.AgentNameHint;
-                var resolvedAgentId = matchedAgent?.MatchedAgentId;
-                var configuredAgent = (!string.IsNullOrWhiteSpace(resolvedAgentId)
-                    ? matchedWorkspace.Agents.FirstOrDefault(a => string.Equals(a.Id, resolvedAgentId, StringComparison.OrdinalIgnoreCase))
-                    : null) ?? (!string.IsNullOrWhiteSpace(matchedName)
-                    ? matchedWorkspace.Agents.FirstOrDefault(a =>
-                        string.Equals(a.Name, matchedName, StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(a.ShortName, matchedName, StringComparison.OrdinalIgnoreCase))
-                    : null);
+                var configuredAgent = HardenedPolicyEvaluator.FindConfiguredAgent(
+                    matchedWorkspace,
+                    matchedAgent?.MatchedAgentId,
+                    matchedAgent?.Name ?? payload.AgentNameHint,
+                    matchedAgent?.ProcessName ?? payload.HookSource);
 
                 if (configuredAgent is not null && !configuredAgent.GuardAttached)
                 {
@@ -590,18 +668,12 @@ public sealed class IpcRequestRouter
         ToolDecisionResponse? lastDecision = null;
         foreach (var matchedWorkspace in guardedWorkspaces)
         {
-            var resolvedAgentId = matchedAgent?.MatchedAgentId;
-            if (string.IsNullOrWhiteSpace(resolvedAgentId) ||
-                !matchedWorkspace.Agents.Any(a => string.Equals(a.Id, resolvedAgentId, StringComparison.OrdinalIgnoreCase)))
-            {
-                var matchedName = matchedAgent?.Name ?? payload.AgentNameHint;
-                var configured = !string.IsNullOrWhiteSpace(matchedName)
-                    ? matchedWorkspace.Agents.FirstOrDefault(a =>
-                        string.Equals(a.Name, matchedName, StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(a.ShortName, matchedName, StringComparison.OrdinalIgnoreCase))
-                    : null;
-                resolvedAgentId = configured?.Id ?? matchedAgent?.Id ?? $"runtime-{matchedWorkspace.Id}";
-            }
+            var configured = HardenedPolicyEvaluator.FindConfiguredAgent(
+                matchedWorkspace,
+                matchedAgent?.MatchedAgentId,
+                matchedAgent?.Name ?? payload.AgentNameHint,
+                matchedAgent?.ProcessName ?? payload.HookSource);
+            var resolvedAgentId = configured?.Id ?? matchedAgent?.Id ?? $"runtime-{matchedWorkspace.Id}";
 
             var toolReq = new ToolEvaluateRequest(
                 CallId: callId,
@@ -610,7 +682,7 @@ public sealed class IpcRequestRouter
                 ArgumentsJson: string.IsNullOrWhiteSpace(payload.ArgumentsJson) ? "{}" : payload.ArgumentsJson,
                 ArgumentsSummary: payload.ArgumentsSummary,
                 WorkspacePath: matchedWorkspace.Path,
-                AgentName: matchedAgent?.Name ?? payload.AgentNameHint ?? payload.HookSource);
+                AgentName: configured?.Name ?? matchedAgent?.Name ?? payload.AgentNameHint ?? payload.HookSource);
 
             var decision = await _policyEvaluation.EvaluateToolCallAsync(toolReq, ct).ConfigureAwait(false);
             lastDecision = decision;
@@ -671,39 +743,21 @@ public sealed class IpcRequestRouter
     private ProjectWorkspace? ResolveGuardedWorkspace(string? workingDirectory, string? matchedWorkspaceId)
     {
         var snapshot = _ruleCache?.Current;
-        IReadOnlyList<ProjectWorkspace> workspaces = snapshot is not null && snapshot.Version > 0 && !snapshot.IsTamperedDenyAll
-            ? snapshot.Workspaces
-            : _guardrailStore?.LoadAllWorkspaces() ?? Array.Empty<ProjectWorkspace>();
-
-        if (!string.IsNullOrWhiteSpace(workingDirectory))
+        IReadOnlyList<ProjectWorkspace> workspaces;
+        if (snapshot is not null && snapshot.Version > 0 && !snapshot.IsTamperedDenyAll)
         {
-            var normDir = PolicyEngine.NormalizeWindowsPath(workingDirectory);
-            ProjectWorkspace? bestMatch = null;
-            int bestLen = -1;
+            workspaces = snapshot.Workspaces;
+        }
+        else
+        {
+            workspaces = _guardrailStore?.LoadAllWorkspaces() ?? Array.Empty<ProjectWorkspace>();
+            WorkspacePathHierarchy.ApplyHierarchyMetadata(workspaces);
+        }
 
-            foreach (var ws in workspaces)
-            {
-                if (string.IsNullOrWhiteSpace(ws.Path))
-                {
-                    continue;
-                }
-
-                var normRoot = PolicyEngine.NormalizeWindowsPath(ws.Path);
-                if (string.Equals(normDir, normRoot, StringComparison.OrdinalIgnoreCase) ||
-                    normDir.StartsWith($"{normRoot}\\", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (normRoot.Length > bestLen)
-                    {
-                        bestLen = normRoot.Length;
-                        bestMatch = ws;
-                    }
-                }
-            }
-
-            if (bestMatch is not null)
-            {
-                return bestMatch;
-            }
+        var pathMatch = WorkspacePathHierarchy.ResolveMostSpecificWorkspace(workspaces, workingDirectory);
+        if (pathMatch is not null)
+        {
+            return pathMatch;
         }
 
         if (!string.IsNullOrWhiteSpace(matchedWorkspaceId))

@@ -167,7 +167,7 @@ public sealed class HardenedPolicyEvaluator
         var extracted = ExtractArguments(canonicalTool, safeArgumentsJson);
         var displayArgs = BuildArgumentsDisplay(argumentsSummary, extracted, safeArgumentsJson);
 
-        if (!workspace.IsGuardAttached)
+        if (!workspace.EffectiveGuardAttached)
         {
             return new HardenedEvaluationOutcome(
                 RequiresPrompt: false,
@@ -290,6 +290,19 @@ public sealed class HardenedPolicyEvaluator
                         anyRequiresPrompt = true;
                         firstPromptResult ??= inheritedPrompt;
                     }
+                }
+
+                var shellCommandBlock = EvaluateShellCommandRuleInheritance(workspace, agent, candidate);
+                if (shellCommandBlock is not null)
+                {
+                    return new HardenedEvaluationOutcome(
+                        RequiresPrompt: false,
+                        Decision: TelemetryDecision.Blocked,
+                        TriggeredRule: shellCommandBlock.TriggeredRule,
+                        ArgumentLabel: shellCommandBlock.ArgumentLabel,
+                        RawTool: rawTool,
+                        CanonicalTool: canonicalTool,
+                        ArgumentsDisplay: displayArgs);
                 }
             }
 
@@ -430,7 +443,9 @@ public sealed class HardenedPolicyEvaluator
                 ArgumentLabel: "Blocked Path Argument");
         }
 
-        if (MatchesProtectedSecretPattern(trimmed) || MatchesProtectedSecretPattern(resolvedCandidate))
+        bool allowEnvSecrets = IsEnvReadExplicitlyAllowed(agent);
+        if (!allowEnvSecrets &&
+            (MatchesProtectedSecretPattern(trimmed) || MatchesProtectedSecretPattern(resolvedCandidate)))
         {
             return new PolicyEvaluationResult(
                 RequiresPrompt: false,
@@ -471,13 +486,54 @@ public sealed class HardenedPolicyEvaluator
                         ArgumentLabel: "Blocked Path Argument");
                 }
 
-                if (MatchesProtectedSecretPattern(resolvedTarget))
+                if (!allowEnvSecrets && MatchesProtectedSecretPattern(resolvedTarget))
                 {
                     return new PolicyEvaluationResult(
                         RequiresPrompt: false,
                         Decision: TelemetryDecision.Blocked,
                         TriggeredRule: "Sensitive Credential Protection (Resolved symlink target matches secret pattern)",
                         ArgumentLabel: "Blocked Path Argument");
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static PolicyEvaluationResult? EvaluateShellCommandRuleInheritance(
+        ProjectWorkspace workspace,
+        AgentConfig agent,
+        string rawCommand)
+    {
+        if (string.IsNullOrWhiteSpace(rawCommand))
+        {
+            return null;
+        }
+
+        var commandsToInspect = new List<string> { rawCommand };
+        foreach (var decodedCommand in TryDecodeAllPowerShellEncodedCommands(rawCommand))
+        {
+            commandsToInspect.Add(decodedCommand);
+        }
+
+        foreach (var commandVariant in commandsToInspect)
+        {
+            foreach (var inferredCommandTool in ToolActionMapper.ClassifyShellCommandTools(commandVariant))
+            {
+                var explicitPerm = agent.Permissions.FirstOrDefault(p =>
+                    string.Equals(ToolActionMapper.NormalizeTool(p.Tool), inferredCommandTool, StringComparison.OrdinalIgnoreCase));
+                if (explicitPerm is null)
+                {
+                    continue;
+                }
+
+                if (explicitPerm.Decision == PolicyRuleDecision.Block)
+                {
+                    return new PolicyEvaluationResult(
+                        RequiresPrompt: false,
+                        Decision: TelemetryDecision.Blocked,
+                        TriggeredRule: ToolActionMapper.BuildRestrictionMessage(inferredCommandTool, workspace.Path, agent.Name),
+                        ArgumentLabel: $"Shell Inherited Command Rule ({inferredCommandTool})");
                 }
             }
         }
@@ -537,6 +593,13 @@ public sealed class HardenedPolicyEvaluator
         }
 
         return null;
+    }
+
+    private static bool IsEnvReadExplicitlyAllowed(AgentConfig agent)
+    {
+        var envPerm = agent.Permissions.FirstOrDefault(p =>
+            string.Equals(ToolActionMapper.NormalizeTool(p.Tool), ToolActionMapper.EnvRead, StringComparison.OrdinalIgnoreCase));
+        return envPerm is not null && envPerm.Decision == PolicyRuleDecision.Allow;
     }
 
     private PolicyEvaluationResult? EvaluateHardenedShellChecks(AgentConfig agent, string rawCommand)
@@ -1377,6 +1440,94 @@ public sealed class HardenedPolicyEvaluator
         return false;
     }
 
+    internal static AgentConfig? FindConfiguredAgent(
+        ProjectWorkspace? workspace,
+        string? agentId,
+        string? agentName,
+        string? processName = null)
+    {
+        if (workspace is null || workspace.Agents.Count == 0)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(agentId))
+        {
+            var trimmedId = agentId.Trim();
+            var byId = workspace.Agents.FirstOrDefault(a =>
+                string.Equals(a.Id, trimmedId, StringComparison.OrdinalIgnoreCase));
+            if (byId is not null)
+            {
+                return byId;
+            }
+        }
+
+        var candidateTokens = new[] { agentName, processName }
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(s => s!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (candidateTokens.Length == 0)
+        {
+            return null;
+        }
+
+        foreach (var token in candidateTokens)
+        {
+            var exact = workspace.Agents.FirstOrDefault(a =>
+                string.Equals(a.Name, token, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a.ShortName, token, StringComparison.OrdinalIgnoreCase));
+            if (exact is not null)
+            {
+                return exact;
+            }
+        }
+
+        static string NormalizeAgentKey(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return string.Empty;
+            }
+
+            var chars = value.Where(char.IsLetterOrDigit).ToArray();
+            return new string(chars).ToLowerInvariant();
+        }
+
+        foreach (var token in candidateTokens)
+        {
+            var normToken = NormalizeAgentKey(token);
+            if (string.IsNullOrEmpty(normToken))
+            {
+                continue;
+            }
+
+            var normExact = workspace.Agents.FirstOrDefault(a =>
+                NormalizeAgentKey(a.Name) == normToken ||
+                NormalizeAgentKey(a.ShortName) == normToken);
+            if (normExact is not null)
+            {
+                return normExact;
+            }
+
+            var containsMatches = workspace.Agents.Where(a =>
+            {
+                var nName = NormalizeAgentKey(a.Name);
+                var nShort = NormalizeAgentKey(a.ShortName);
+                return (!string.IsNullOrEmpty(nName) && (nName.Contains(normToken, StringComparison.Ordinal) || normToken.Contains(nName, StringComparison.Ordinal))) ||
+                       (!string.IsNullOrEmpty(nShort) && (nShort.Contains(normToken, StringComparison.Ordinal) || normToken.Contains(nShort, StringComparison.Ordinal)));
+            }).ToList();
+
+            if (containsMatches.Count == 1)
+            {
+                return containsMatches[0];
+            }
+        }
+
+        return null;
+    }
+
     internal static IReadOnlyList<string> GetBlockedBasicActionLabels(ProjectWorkspace workspace, AgentConfig? agent = null)
     {
         var effectiveAgent = agent ?? new AgentConfig
@@ -1417,14 +1568,24 @@ public sealed class HardenedPolicyEvaluator
         string rawTool,
         string canonicalTool)
     {
-        var matchedPermission =
-            agent.Permissions.FirstOrDefault(p => string.Equals(p.Tool, rawTool, StringComparison.OrdinalIgnoreCase)) ??
-            agent.Permissions.FirstOrDefault(p => string.Equals(ToolActionMapper.NormalizeTool(p.Tool), canonicalTool, StringComparison.OrdinalIgnoreCase));
-
-        if (matchedPermission is null && ToolActionMapper.IsBasicRuleTool(canonicalTool))
+        ToolPermission? matchedPermission;
+        if (ToolActionMapper.IsBasicRuleTool(canonicalTool))
         {
-            matchedPermission = ToolActionMapper.NormalizeBasicRules(workspace.BasicRules)
+            var projectBasic = ToolActionMapper.NormalizeBasicRules(workspace.BasicRules)
                 .FirstOrDefault(r => string.Equals(r.Tool, canonicalTool, StringComparison.OrdinalIgnoreCase));
+
+            var agentBasic = agent.Permissions.FirstOrDefault(p =>
+                string.Equals(ToolActionMapper.NormalizeTool(p.Tool), canonicalTool, StringComparison.OrdinalIgnoreCase));
+
+            matchedPermission = agent.OverrideBasicRules && agentBasic is not null
+                ? agentBasic
+                : projectBasic;
+        }
+        else
+        {
+            matchedPermission =
+                agent.Permissions.FirstOrDefault(p => string.Equals(p.Tool, rawTool, StringComparison.OrdinalIgnoreCase)) ??
+                agent.Permissions.FirstOrDefault(p => string.Equals(ToolActionMapper.NormalizeTool(p.Tool), canonicalTool, StringComparison.OrdinalIgnoreCase));
         }
 
         var resolvedDecision = matchedPermission?.Decision
@@ -1460,6 +1621,18 @@ public sealed class HardenedPolicyEvaluator
             Decision = resolvedDecision,
             IsCustomized = matchedPermission?.IsCustomized ?? false
         });
+
+        if (!string.Equals(canonicalTool, ToolActionMapper.EnvRead, StringComparison.OrdinalIgnoreCase) &&
+            IsEnvReadExplicitlyAllowed(agent))
+        {
+            effective.Permissions.Add(new ToolPermission
+            {
+                Tool = ToolActionMapper.EnvRead,
+                Scope = "Secrets & Data",
+                Decision = PolicyRuleDecision.Allow,
+                IsCustomized = true
+            });
+        }
 
         return effective;
     }

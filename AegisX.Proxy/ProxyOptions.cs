@@ -1,16 +1,14 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System.Collections.Generic;
 
-namespace AegisX.Proxy
+namespace AegisX.Proxy;
+
+public class ProxyOptions
 {
-    internal class ProxyOptions
-    {
-        public string ProjectID { get; set; } = string.Empty;
-        public string AgentID { get; set; } = string.Empty;
-        public string TargetCommand { get; set; } = string.Empty;
-        public List<string> TargetArgs { get; set; } = new();
-    }
+    public const int DefaultMaxActiveProcesses = 32;
+
+    public string ProjectID { get; set; } = string.Empty;
+    public string AgentID { get; set; } = string.Empty;
+    public string TargetCommand { get; set; } = string.Empty;
+    public List<string> TargetArgs { get; set; } = new();
+    public int MaxActiveProcesses { get; set; } = DefaultMaxActiveProcesses;
 }

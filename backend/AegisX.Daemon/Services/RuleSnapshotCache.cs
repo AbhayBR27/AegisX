@@ -66,6 +66,8 @@ public sealed class RuleSnapshotCache : IRuleSnapshotCache
                 return denyAll;
             }
 
+            WorkspacePathHierarchy.ApplyHierarchyMetadata(workspaces);
+
             var workspacesById = workspaces.ToFrozenDictionary(w => w.Id, StringComparer.OrdinalIgnoreCase);
             var workspacesByPath = new Dictionary<string, ProjectWorkspace>(StringComparer.OrdinalIgnoreCase);
             var agentEntries = new Dictionary<string, CompiledAgentRuleEntry>(StringComparer.OrdinalIgnoreCase);

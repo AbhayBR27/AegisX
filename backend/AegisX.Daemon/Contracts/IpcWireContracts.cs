@@ -54,6 +54,7 @@ public static class IpcMessageTypes
     public const string AgentAdd = "agent.add";
     public const string AgentDelete = "agent.delete";
     public const string AgentUpdateRules = "agent.update_rules";
+    public const string AgentApplySafePreset = "agent/apply-safe-preset";
     public const string TelemetryQuery = "telemetry.query";
 
     // Universal Agent Discovery & Auto-Guardrail Routes
@@ -68,6 +69,8 @@ public static class IpcMessageTypes
     public const string CliGuardGetMode = "cli-guard/get-mode";
     public const string CliGuardSetMode = "cli-guard/set-mode";
     public const string CliGuardDecide = "cli-guard/decide";
+    public const string CliGuardPreLaunch = "cli-guard/pre-launch";
+    public const string CliGuardPreLaunchResult = "cli-guard.pre_launch_result";
 
     // System Tray <-> Desktop App Routes
     public const string TrayGetState = "tray/get-state";
@@ -227,7 +230,9 @@ public sealed record CliApprovalPromptDto(
     string? CommandLine,
     DateTimeOffset RequestedUtc,
     string? ProjectName = null,
-    string? ProjectPath = null);
+    string? ProjectPath = null,
+    bool IsAlreadyRunning = false,
+    int TimeoutSeconds = 30);
 
 public sealed record CliExecutionModeStateDto(
     CliExecutionMode Mode,
@@ -239,7 +244,27 @@ public sealed record SetCliExecutionModeRequest(
 
 public sealed record CliApprovalDecisionRequest(
     string RequestId,
-    bool Allow);
+    bool Allow,
+    string? Reason = null,
+    string? Decision = null);
+
+public sealed record CliPreLaunchRequest(
+    int ShimPid,
+    string TargetExecutable,
+    string AgentName,
+    string? WorkingDirectory,
+    string? CommandLine,
+    int? ShellPid = null,
+    string? ShellProcess = null,
+    string? TerminalHost = null);
+
+public sealed record CliPreLaunchResponse(
+    bool Allow,
+    string Reason,
+    string? RequestId = null,
+    CliExecutionMode Mode = CliExecutionMode.Allow,
+    bool TimedOut = false,
+    string? TerminalErrorMessage = null);
 
 public sealed record TrayStateDto(
     bool RunOnStartup);
@@ -259,7 +284,9 @@ public sealed record CliApprovalResolvedEvent(
     string AgentName,
     bool Allowed,
     string Reason,
-    DateTimeOffset ResolvedUtc);
+    DateTimeOffset ResolvedUtc,
+    string? Decision = null,
+    DateTimeOffset? ResolvedAtUtc = null);
 
 public sealed record StateSnapshotDto(
     string ServiceVersion,
@@ -284,7 +311,9 @@ public sealed record WorkspaceRegisterRequest(
     string Name,
     string Path,
     string InitialAgentName = "",
-    string? FutureAccessToken = null);
+    string? FutureAccessToken = null,
+    bool AttachGuard = false,
+    bool ApplySafePreset = false);
 
 public sealed record WorkspaceAutoGuardRequest(
     string WorkspacePath,
@@ -313,7 +342,8 @@ public sealed record WorkspaceToggleGuardRequest(
 
 public sealed record WorkspaceSetGuardAttachedRequest(
     string WorkspaceId,
-    bool IsGuardAttached);
+    bool IsGuardAttached,
+    bool DisableGuardingAncestors = false);
 
 public sealed record WorkspaceUpdateBasicRulesRequest(
     string WorkspaceId,
@@ -341,7 +371,11 @@ public sealed record AgentUpdateRulesRequest(
     bool GuardAttached,
     IReadOnlyList<ToolPermissionDto> Permissions,
     IReadOnlyList<string> PathJailPatterns,
-    IReadOnlyList<string> ShellRegexPatterns);
+    IReadOnlyList<string> ShellRegexPatterns,
+    bool OverrideBasicRules = false);
+
+public sealed record AgentApplySafePresetRequest(
+    string AgentId);
 
 public sealed record TelemetryQueryRequest(
     TelemetryFilter Filter,
@@ -503,7 +537,13 @@ public sealed record AgentConfigDto(
     bool Connected,
     IReadOnlyList<ToolPermissionDto> Permissions,
     IReadOnlyList<string> PathJailPatterns,
-    IReadOnlyList<string> ShellRegexPatterns);
+    IReadOnlyList<string> ShellRegexPatterns,
+    bool OverrideBasicRules = false);
+
+public sealed record WorkspaceAncestorDto(
+    string Id,
+    string Name,
+    string Path);
 
 public sealed record WorkspaceDto(
     string Id,
@@ -513,19 +553,41 @@ public sealed record WorkspaceDto(
     bool GuardEnabled,
     IReadOnlyList<AgentConfigDto> Agents,
     bool IsGuardAttached = true,
-    IReadOnlyList<ToolPermissionDto>? BasicRules = null);
+    IReadOnlyList<ToolPermissionDto>? BasicRules = null,
+    bool? EffectiveGuardAttached = null,
+    string? GuardingParentId = null,
+    string? GuardingParentName = null,
+    IReadOnlyList<WorkspaceAncestorDto>? GuardingAncestors = null,
+    bool HasRegisteredParent = false,
+    bool HasRegisteredChildren = false);
 
 public static class IpcDtoMapper
 {
-    public static WorkspaceDto ToDto(this ProjectWorkspace workspace) => new(
-        Id: workspace.Id,
-        Name: workspace.Name,
-        Path: workspace.Path,
-        FutureAccessToken: workspace.FutureAccessToken,
-        GuardEnabled: workspace.IsGuardAttached,
-        Agents: workspace.Agents.Select(a => a.ToDto()).ToList(),
-        IsGuardAttached: workspace.IsGuardAttached,
-        BasicRules: workspace.BasicRules.Select(r => r.ToDto()).ToList());
+    public static WorkspaceDto ToDto(this ProjectWorkspace workspace, IReadOnlyCollection<ProjectWorkspace>? allWorkspaces = null)
+    {
+        if (allWorkspaces is { Count: > 0 })
+        {
+            WorkspacePathHierarchy.ApplyHierarchyMetadata(allWorkspaces);
+        }
+
+        return new WorkspaceDto(
+            Id: workspace.Id,
+            Name: workspace.Name,
+            Path: workspace.Path,
+            FutureAccessToken: workspace.FutureAccessToken,
+            GuardEnabled: workspace.IsGuardAttached,
+            Agents: workspace.Agents.Select(a => a.ToDto()).ToList(),
+            IsGuardAttached: workspace.IsGuardAttached,
+            BasicRules: workspace.BasicRules.Select(r => r.ToDto()).ToList(),
+            EffectiveGuardAttached: workspace.EffectiveGuardAttached,
+            GuardingParentId: workspace.GuardingParentId,
+            GuardingParentName: workspace.GuardingParentName,
+            GuardingAncestors: workspace.GuardingAncestors
+                .Select(a => new WorkspaceAncestorDto(a.Id, a.Name, a.Path))
+                .ToList(),
+            HasRegisteredParent: workspace.HasRegisteredParent,
+            HasRegisteredChildren: workspace.HasRegisteredChildren);
+    }
 
     public static AgentConfigDto ToDto(this AgentConfig agent) => new(
         Id: agent.Id,
@@ -538,7 +600,8 @@ public static class IpcDtoMapper
         Connected: agent.Connected,
         Permissions: agent.Permissions.Select(p => p.ToDto()).ToList(),
         PathJailPatterns: [.. agent.PathJailPatterns],
-        ShellRegexPatterns: [.. agent.ShellRegexPatterns]);
+        ShellRegexPatterns: [.. agent.ShellRegexPatterns],
+        OverrideBasicRules: agent.OverrideBasicRules);
 
     public static ToolPermissionDto ToDto(this ToolPermission permission) => new(
         Tool: permission.Tool,

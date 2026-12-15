@@ -1,9 +1,12 @@
+using AegisX.Models;
 using AegisX.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using Windows.System;
 using WinRT.Interop;
@@ -18,29 +21,210 @@ public sealed partial class RegisterFolderDialog : ContentDialog
     private bool _cancelRequested;
 
     public bool IsRegistered { get; private set; }
+    public bool AttachGuardOnRegister { get; private set; } = true;
+    public string FolderPath { get; private set; } = string.Empty;
+    public string ProjectName { get; private set; } = string.Empty;
 
     public RegisterFolderDialog(MainViewModel viewModel)
     {
         _viewModel = viewModel;
         InitializeComponent();
         RequestedTheme = App.EffectiveTheme;
-        Loaded += (_, _) => RequestedTheme = App.EffectiveTheme;
+        Loaded += (_, _) =>
+        {
+            RequestedTheme = App.EffectiveTheme;
+            SyncAttachGuardUi();
+            ValidateFolderInput();
+        };
         Closed += (_, _) => _isClosed = true;
+        WorkspacePathBox.TextChanged += (_, _) => ValidateFolderInput();
+    }
+
+    private static string NormalizeRawPath(string? rawInput)
+    {
+        var trimmed = (rawInput ?? string.Empty).Trim();
+        if (trimmed.Length >= 2 && trimmed.StartsWith('"') && trimmed.EndsWith('"'))
+        {
+            trimmed = trimmed[1..^1].Trim();
+        }
+
+        return trimmed;
+    }
+
+    private static string DeriveFolderName(string canonicalFolderPath)
+    {
+        var trimmed = canonicalFolderPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var leaf = Path.GetFileName(trimmed);
+        if (!string.IsNullOrWhiteSpace(leaf))
+        {
+            return leaf;
+        }
+
+        if (trimmed.Length >= 2 && trimmed[1] == ':')
+        {
+            return $"Drive {char.ToUpperInvariant(trimmed[0])}";
+        }
+
+        return canonicalFolderPath;
+    }
+
+    private bool ValidateFolderInput()
+    {
+        if (_isClosed || WorkspacePathBox is null || InlineErrorPanel is null || InlineErrorText is null || RegisterBtn is null)
+        {
+            return false;
+        }
+
+        var normalized = NormalizeRawPath(WorkspacePathBox.Text);
+        if (string.IsNullOrEmpty(normalized))
+        {
+            FolderPath = string.Empty;
+            ProjectName = string.Empty;
+            HideValidationError();
+            RegisterBtn.IsEnabled = false;
+            UpdateHierarchyNotice(null);
+            return false;
+        }
+
+        if (normalized.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || !Path.IsPathRooted(normalized))
+        {
+            FolderPath = string.Empty;
+            ProjectName = string.Empty;
+            ShowValidationError("Folder doesn't exist.");
+            RegisterBtn.IsEnabled = false;
+            UpdateHierarchyNotice(null);
+            return false;
+        }
+
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(normalized);
+        }
+        catch
+        {
+            FolderPath = string.Empty;
+            ProjectName = string.Empty;
+            ShowValidationError("Folder doesn't exist.");
+            RegisterBtn.IsEnabled = false;
+            UpdateHierarchyNotice(null);
+            return false;
+        }
+
+        if (File.Exists(fullPath))
+        {
+            FolderPath = string.Empty;
+            ProjectName = string.Empty;
+            ShowValidationError("Add a folder, not a file.");
+            RegisterBtn.IsEnabled = false;
+            UpdateHierarchyNotice(null);
+            return false;
+        }
+
+        if (!Directory.Exists(fullPath))
+        {
+            FolderPath = string.Empty;
+            ProjectName = string.Empty;
+            ShowValidationError("Folder doesn't exist.");
+            RegisterBtn.IsEnabled = false;
+            UpdateHierarchyNotice(null);
+            return false;
+        }
+
+        var canonical = fullPath.Length > 3 ? fullPath.TrimEnd('\\', '/') : fullPath;
+        FolderPath = canonical;
+        ProjectName = DeriveFolderName(canonical);
+        HideValidationError();
+        RegisterBtn.IsEnabled = !_isSubmitting;
+        UpdateHierarchyNotice(canonical);
+        return true;
+    }
+
+    private void ShowValidationError(string message)
+    {
+        InlineErrorText.Text = message;
+        InlineErrorPanel.Visibility = Visibility.Visible;
+        WorkspacePathBox.BorderBrush = App.GetThemeBrush("BlockedBrush");
+    }
+
+    private void HideValidationError()
+    {
+        InlineErrorText.Text = string.Empty;
+        InlineErrorPanel.Visibility = Visibility.Collapsed;
+        WorkspacePathBox.ClearValue(Control.BorderBrushProperty);
+    }
+
+    private void UpdateHierarchyNotice(string? validFolderPath)
+    {
+        if (_isClosed || HierarchyNoticeBanner is null || HierarchyNoticeTextBlock is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrEmpty(validFolderPath))
+        {
+            HierarchyNoticeTextBlock.Text = string.Empty;
+            HierarchyNoticeBanner.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var guardingAncestors = WorkspacePathHierarchy.GetStrictAncestors(_viewModel.Workspaces, validFolderPath)
+            .Where(a => a.IsGuardAttached)
+            .ToList();
+
+        if (guardingAncestors.Count == 0)
+        {
+            HierarchyNoticeTextBlock.Text = string.Empty;
+            HierarchyNoticeBanner.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var chain = string.Join(" -> ", guardingAncestors.Select(a => $"'{a.Name}'"));
+        HierarchyNoticeTextBlock.Text = guardingAncestors.Count == 1
+            ? $"Inside guarded parent folder {chain}."
+            : $"Inside guarded parent folders ({chain}).";
+        HierarchyNoticeBanner.Visibility = Visibility.Visible;
+    }
+
+    private void SyncAttachGuardUi()
+    {
+        if (_isClosed || AttachGuardSwitch is null || AttachGuardCaption is null || AttachGuardIcon is null)
+        {
+            return;
+        }
+
+        bool isOn = AttachGuardSwitch.IsOn;
+        AttachGuardOnRegister = isOn;
+        AttachGuardCaption.Text = isOn ? "Starts with Safe preset" : "Guard off until enabled";
+        AttachGuardIcon.Foreground = App.GetThemeBrush(isOn ? "AllowedBrush" : "OnSurfaceVariantBrush");
+    }
+
+    private void OnAttachGuardSwitchToggled(object sender, RoutedEventArgs e)
+    {
+        SyncAttachGuardUi();
     }
 
     private void SetSubmittingState(bool submitting)
     {
         _isSubmitting = submitting;
-        if (_isClosed) return;
-        RegisterBtn.IsEnabled = !submitting;
+        if (_isClosed)
+        {
+            return;
+        }
+
         BrowseFolderBtn.IsEnabled = !submitting;
-        ProjectNameBox.IsEnabled = !submitting;
         WorkspacePathBox.IsEnabled = !submitting;
+        AttachGuardSwitch.IsEnabled = !submitting;
+        RegisterBtn.IsEnabled = !submitting && !string.IsNullOrEmpty(FolderPath);
     }
 
     private void SafeHide()
     {
-        if (_isClosed) return;
+        if (_isClosed)
+        {
+            return;
+        }
+
         _isClosed = true;
         try
         {
@@ -66,25 +250,20 @@ public sealed partial class RegisterFolderDialog : ContentDialog
                 ? WindowNative.GetWindowHandle(App.MainWindowInstance)
                 : IntPtr.Zero;
 
-            string? selectedPath = PickFolderWithNativeDialog(hwnd, WorkspacePathBox.Text);
+            string? selectedPath = PickFolderWithNativeDialog(hwnd, NormalizeRawPath(WorkspacePathBox.Text));
             if (_isClosed || string.IsNullOrWhiteSpace(selectedPath))
-                return;
-
-            WorkspacePathBox.Text = selectedPath;
-            if (string.IsNullOrWhiteSpace(ProjectNameBox.Text))
             {
-                ProjectNameBox.Text = Path.GetFileName(
-                    selectedPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                return;
             }
 
-            ErrorBanner.Visibility = Visibility.Collapsed;
+            WorkspacePathBox.Text = selectedPath;
+            ValidateFolderInput();
         }
         catch (Exception ex)
         {
             if (!_isClosed)
             {
-                ErrorTextBlock.Text = $"Unable to open folder picker: {ex.Message}";
-                ErrorBanner.Visibility = Visibility.Visible;
+                ShowValidationError($"Unable to open folder picker: {ex.Message}");
             }
         }
         finally
@@ -98,16 +277,30 @@ public sealed partial class RegisterFolderDialog : ContentDialog
 
     private async System.Threading.Tasks.Task TrySubmitAsync()
     {
-        if (_isSubmitting || _isClosed) return;
+        if (_isSubmitting || _isClosed)
+        {
+            return;
+        }
+
+        if (!ValidateFolderInput())
+        {
+            return;
+        }
 
         _cancelRequested = false;
+        bool attachGuard = AttachGuardOnRegister;
+        string folderPath = FolderPath;
+        string projectName = ProjectName;
+
         SetSubmittingState(true);
         try
         {
             var (ok, error) = await _viewModel.TryRegisterFolderAsync(
-                ProjectNameBox.Text,
-                WorkspacePathBox.Text,
-                string.Empty);
+                projectName,
+                folderPath,
+                string.Empty,
+                attachGuard: attachGuard,
+                applySafePreset: attachGuard);
 
             if (_cancelRequested || _isClosed)
             {
@@ -116,8 +309,7 @@ public sealed partial class RegisterFolderDialog : ContentDialog
 
             if (!ok)
             {
-                ErrorTextBlock.Text = error ?? "Invalid workspace configuration.";
-                ErrorBanner.Visibility = Visibility.Visible;
+                ShowValidationError(error ?? "Unable to register folder.");
                 return;
             }
 
@@ -129,13 +321,17 @@ public sealed partial class RegisterFolderDialog : ContentDialog
             Services.AegisClientLogger.Warn("RegisterFolderDialog", "Failed registering workspace folder.", ex);
             if (!_cancelRequested && !_isClosed)
             {
-                ErrorTextBlock.Text = $"Unable to register folder: {ex.Message}";
-                ErrorBanner.Visibility = Visibility.Visible;
+                ShowValidationError($"Unable to register folder: {ex.Message}");
             }
         }
         finally
         {
             SetSubmittingState(false);
+            if (!_isClosed && !IsRegistered && InlineErrorPanel.Visibility == Visibility.Visible)
+            {
+                // Keep focus on the path box after a validation/duplicate error so Enter never triggers CancelBtn.
+                WorkspacePathBox.Focus(FocusState.Programmatic);
+            }
         }
     }
 
@@ -148,14 +344,17 @@ public sealed partial class RegisterFolderDialog : ContentDialog
         SafeHide();
     }
 
-    private async void OnDialogKeyDown(object sender, KeyRoutedEventArgs e)
+    private async void OnDialogPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
         try
         {
-            if (e.Key == VirtualKey.Enter && !_isSubmitting && !_isClosed)
+            if (e.Key == VirtualKey.Enter && !_isClosed)
             {
                 e.Handled = true;
-                await TrySubmitAsync();
+                if (!_isSubmitting)
+                {
+                    await TrySubmitAsync();
+                }
             }
             else if (e.Key == VirtualKey.Escape)
             {
@@ -170,8 +369,7 @@ public sealed partial class RegisterFolderDialog : ContentDialog
             Services.AegisClientLogger.Warn("RegisterFolderDialog", "Unhandled key handler error.", ex);
             if (!_isClosed)
             {
-                ErrorTextBlock.Text = ex.Message;
-                ErrorBanner.Visibility = Visibility.Visible;
+                ShowValidationError(ex.Message);
             }
         }
     }
@@ -194,7 +392,7 @@ public sealed partial class RegisterFolderDialog : ContentDialog
 
             dialog.GetOptions(out uint options);
             dialog.SetOptions(options | FosPickFolders | FosForceFileSystem | FosPathMustExist | FosNoChangeDir);
-            dialog.SetTitle("Select Workspace Folder to Guard");
+            dialog.SetTitle("Select Workspace Folder");
 
             if (!string.IsNullOrWhiteSpace(initialPath) && Directory.Exists(initialPath))
             {

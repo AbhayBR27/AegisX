@@ -27,6 +27,11 @@ internal static class HookDaemonClient
         var pipeName = PipeEndpointHelper.ExtractPipeName(resolvedEndpoint);
         var callId = $"hook-{Guid.NewGuid():N}"[..20];
 
+        if (DaemonCleanExitState.IsCleanExitPassThroughActive(resolvedEndpoint))
+        {
+            return EvaluateOfflineFailClosed(callId, request, resolvedEndpoint);
+        }
+
         using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         try
         {
@@ -36,7 +41,7 @@ internal static class HookDaemonClient
         }
         catch (Exception ex) when (ex is OperationCanceledException or IOException or TimeoutException or UnauthorizedAccessException)
         {
-            return EvaluateOfflineFailClosed(callId, request);
+            return EvaluateOfflineFailClosed(callId, request, resolvedEndpoint);
         }
 
         using var stream = new NdjsonPipeStream(pipe, leaveOpen: false);
@@ -52,7 +57,7 @@ internal static class HookDaemonClient
 
             if (reply is null)
             {
-                return EvaluateOfflineFailClosed(callId, request);
+                return EvaluateOfflineFailClosed(callId, request, resolvedEndpoint);
             }
 
             var decision = reply.DeserializePayload<ToolDecisionResponse>();
@@ -61,16 +66,32 @@ internal static class HookDaemonClient
                 return decision;
             }
 
-            return EvaluateOfflineFailClosed(callId, request);
+            return EvaluateOfflineFailClosed(callId, request, resolvedEndpoint);
         }
         catch (Exception ex) when (ex is OperationCanceledException or IOException)
         {
-            return EvaluateOfflineFailClosed(callId, request);
+            return EvaluateOfflineFailClosed(callId, request, resolvedEndpoint);
         }
     }
 
-    internal static ToolDecisionResponse EvaluateOfflineFailClosed(string callId, PolicyHookEvaluateRequest request)
+    internal static ToolDecisionResponse EvaluateOfflineFailClosed(
+        string callId,
+        PolicyHookEvaluateRequest request,
+        string? resolvedEndpoint = null,
+        string? stateDirectoryOverride = null)
     {
+        if (DaemonCleanExitState.IsCleanExitPassThroughActive(resolvedEndpoint, stateDirectoryOverride))
+        {
+            return new ToolDecisionResponse(
+                CallId: callId,
+                Decision: "Allow",
+                TelemetryDecision: TelemetryDecision.Allowed,
+                IsFromAskPrompt: false,
+                Reason: "Allowed: AegisX exited cleanly (pass-through mode).",
+                TriggeredRule: "Daemon Clean Exit (Pass-Through)",
+                ArgumentLabel: "Hook Context");
+        }
+
         var candidates = new List<string>();
         if (request.TargetPaths is not null)
         {
@@ -84,34 +105,17 @@ internal static class HookDaemonClient
 
         foreach (var candidate in candidates)
         {
-            if (TryFindOfflineGuardedWorkspace(candidate, out var guardedRoot, out var blockedBasicLabels))
+            if (TryFindOfflineWorkspaceMarker(candidate, out var guardedRoot))
             {
                 if (string.Equals(request.ToolName, ToolActionMapper.PreInvocationTool, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (blockedBasicLabels.Count == 0)
-                    {
-                        return new ToolDecisionResponse(
-                            CallId: callId,
-                            Decision: "Allow",
-                            TelemetryDecision: TelemetryDecision.Allowed,
-                            IsFromAskPrompt: false,
-                            Reason: "Allowed by offline workspace policy.",
-                            TriggeredRule: "PreInvocation Allowed (Offline)",
-                            ArgumentLabel: "Hook Context");
-                    }
-
-                    bool fullBlock = blockedBasicLabels.Count >= ToolActionMapper.BasicRuleTools.Count;
                     return new ToolDecisionResponse(
                         CallId: callId,
                         Decision: "Block",
                         TelemetryDecision: TelemetryDecision.Blocked,
                         IsFromAskPrompt: false,
-                        Reason: fullBlock
-                            ? ToolActionMapper.BuildPreInvocationTerminateMessage(guardedRoot)
-                            : ToolActionMapper.BuildPreInvocationDirectiveMessage(string.Join(", ", blockedBasicLabels), guardedRoot),
-                        TriggeredRule: fullBlock
-                            ? "PreInvocation Terminate (Offline Fail-Closed)"
-                            : "PreInvocation Directive (Offline Fail-Closed)",
+                        Reason: ToolActionMapper.BuildPreInvocationTerminateMessage(guardedRoot),
+                        TriggeredRule: "PreInvocation Terminate (Offline Fail-Closed)",
                         ArgumentLabel: "PreInvocation Workspace Guard");
                 }
 
@@ -126,26 +130,39 @@ internal static class HookDaemonClient
             }
         }
 
+        // Even when no workspace marker exists on disk, unexpected daemon offline (!cleanExit)
+        // fails closed on all mutating and sensitive tools rather than blindly allowing execution.
+        var canonicalTool = ToolActionMapper.NormalizeTool(request.ToolName);
+        if (ToolActionMapper.IsAgentCommandRuleTool(canonicalTool))
+        {
+            return new ToolDecisionResponse(
+                CallId: callId,
+                Decision: "Block",
+                TelemetryDecision: TelemetryDecision.Blocked,
+                IsFromAskPrompt: false,
+                Reason: $"AegisX blocked '{canonicalTool}' because the security daemon is offline without clean exit (fail-closed).",
+                TriggeredRule: "AegisX Daemon Offline Mutating Tool Block (Fail-Closed)",
+                ArgumentLabel: "Blocked Tool Argument");
+        }
+
         return new ToolDecisionResponse(
             CallId: callId,
             Decision: "Allow",
             TelemetryDecision: TelemetryDecision.Allowed,
             IsFromAskPrompt: false,
-            Reason: "AegisX daemon offline on unguarded path.",
-            TriggeredRule: "Daemon Offline (Unguarded Bypass)",
+            Reason: "AegisX daemon offline on unguarded read path.",
+            TriggeredRule: "Daemon Offline (Unguarded Read Bypass)",
             ArgumentLabel: "Hook Context");
     }
 
     internal static bool IsInsideOfflineGuardedFolder(string? path) =>
-        TryFindOfflineGuardedWorkspace(path, out _, out _);
+        TryFindOfflineWorkspaceMarker(path, out _);
 
-    private static bool TryFindOfflineGuardedWorkspace(
+    private static bool TryFindOfflineWorkspaceMarker(
         string? path,
-        out string? guardedRoot,
-        out List<string> blockedBasicLabels)
+        out string? guardedRoot)
     {
         guardedRoot = null;
-        blockedBasicLabels = [];
         if (string.IsNullOrWhiteSpace(path))
         {
             return false;
@@ -159,42 +176,31 @@ internal static class HookDaemonClient
             {
                 foreach (var folderName in new[] { ".agent-rules", ".class" })
                 {
-                    var policyPath = Path.Combine(dir.FullName, folderName, "policy.json");
-                    if (!File.Exists(policyPath))
+                    var markerDir = Path.Combine(dir.FullName, folderName);
+                    if (!Directory.Exists(markerDir))
                     {
                         continue;
                     }
 
-                    var node = JsonNode.Parse(File.ReadAllText(policyPath)) as JsonObject;
-                    if (node?["isGuardAttached"]?.GetValue<bool>() == true)
+                    // Never trust unsigned policy.json contents to fail open or downgrade protection.
+                    // Read workspacePath solely as an optional display label fallback; any .agent-rules/.class
+                    // marker folder fails closed whenever the daemon is unreachable without clean exit.
+                    string? labeledRoot = null;
+                    var policyPath = Path.Combine(markerDir, "policy.json");
+                    if (File.Exists(policyPath))
                     {
-                        guardedRoot = node?["workspacePath"]?.GetValue<string>() ?? dir.FullName;
-
-                        if (node?["basicRules"] is JsonArray basicArr)
+                        try
                         {
-                            foreach (var item in basicArr)
-                            {
-                                if (item is JsonObject ruleObj &&
-                                    string.Equals(ruleObj["decision"]?.GetValue<string>(), "Block", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    var label = ruleObj["tool"]?.GetValue<string>() switch
-                                    {
-                                        ToolActionMapper.ReadFile => "read",
-                                        ToolActionMapper.ListDirectory => "directory listing",
-                                        ToolActionMapper.SearchFile => "file search",
-                                        var other => other ?? "read"
-                                    };
-                                    blockedBasicLabels.Add(label);
-                                }
-                            }
+                            var node = JsonNode.Parse(File.ReadAllText(policyPath)) as JsonObject;
+                            labeledRoot = node?["workspacePath"]?.GetValue<string>();
                         }
-                        else
+                        catch
                         {
-                            blockedBasicLabels.AddRange(["read", "directory listing", "file search"]);
                         }
-
-                        return true;
                     }
+
+                    guardedRoot = !string.IsNullOrWhiteSpace(labeledRoot) ? labeledRoot : dir.FullName;
+                    return true;
                 }
             }
         }

@@ -5,6 +5,7 @@ using AegisX.McpProxy.Hosting;
 using AegisX.McpProxy.Interception;
 using AegisX.McpProxy.Ipc;
 using AegisX.McpProxy.Transport;
+using AegisX.Services;
 
 namespace AegisX.McpProxy;
 
@@ -68,6 +69,7 @@ public static class Program
                     : ValueTask.FromResult<string?>(line));
 
         var susInspector = new SusToolAndRugPullInspector(cli.ProxyOptions.AllowedNetworkHosts);
+        string resolvedPipeEndpoint = cli.ProxyOptions.ResolvePipeEndpoint();
         interceptor = new McpStdioInterceptor(
             input: stdinReader,
             stdoutWriter: stdoutWriter,
@@ -78,7 +80,8 @@ public static class Program
             susInspector: susInspector,
             enableSusToolInspection: cli.ProxyOptions.EnableSusToolInspection,
             terminateUpstreamOnRugPull: cli.ProxyOptions.TerminateUpstreamOnRugPull,
-            diagnosticLogger: diagnosticLogger);
+            diagnosticLogger: diagnosticLogger,
+            isCleanExitPassThroughActive: () => DaemonCleanExitState.IsCleanExitPassThroughActive(resolvedPipeEndpoint));
 
         using var shutdownCts = new CancellationTokenSource();
 
@@ -101,10 +104,13 @@ public static class Program
             bool connected = await daemonClient.ConnectAndRegisterAsync(shutdownCts.Token).ConfigureAwait(false);
             if (!connected)
             {
+                bool cleanExitPassThrough = DaemonCleanExitState.IsCleanExitPassThroughActive(resolvedPipeEndpoint);
                 await diagnosticLogger.LogWarningAsync(
-                    cli.ProxyOptions.FailClosedOnDaemonDisconnect
-                        ? $"AegisX.McpProxy: Warning — daemon unreachable at '{cli.PipeEndpoint}'. Tool calls will fail closed."
-                        : $"AegisX.McpProxy: Warning — daemon unreachable at '{cli.PipeEndpoint}'. Running fail-open per configuration.",
+                    cleanExitPassThrough
+                        ? $"AegisX.McpProxy: Daemon exited cleanly at '{cli.PipeEndpoint}'. Tool calls will pass through until daemon restarts."
+                        : cli.ProxyOptions.FailClosedOnDaemonDisconnect
+                            ? $"AegisX.McpProxy: Warning — daemon unreachable at '{cli.PipeEndpoint}'. Tool calls will fail closed."
+                            : $"AegisX.McpProxy: Warning — daemon unreachable at '{cli.PipeEndpoint}'. Running fail-open per configuration.",
                     CancellationToken.None).ConfigureAwait(false);
             }
 

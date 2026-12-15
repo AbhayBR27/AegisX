@@ -8,6 +8,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\AegisX.Core\DaemonCleanExitState.cs" Link="DaemonCleanExitState.cs" />
+    <Compile Include="..\AegisX.Daemon\Contracts\PipeEndpointHelper.cs" Link="PipeEndpointHelper.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="AegisX.Backend.Tests" />
   </ItemGroup>
 </Project>

@@ -145,8 +145,9 @@ public sealed class PolicyEvaluationService : IPolicyEvaluationService
         }
 
         var (workspace, agent) = found.Value;
+        bool isWorkspaceGuarded = IsWorkspaceEffectivelyGuarded(snapshot, workspace);
 
-        if (!workspace.IsGuardAttached || !agent.GuardAttached)
+        if (!isWorkspaceGuarded || !agent.GuardAttached)
         {
             var canonicalTool = HardenedPolicyEvaluator.NormalizeCanonicalTool(rawTool);
             var extracted = HardenedPolicyEvaluator.ExtractArguments(canonicalTool, request.ArgumentsJson);
@@ -156,7 +157,7 @@ public sealed class PolicyEvaluationService : IPolicyEvaluationService
                     ? string.Join(", ", extracted)
                     : string.IsNullOrWhiteSpace(request.ArgumentsJson) ? "{}" : request.ArgumentsJson.Trim();
 
-            var bypassRule = !workspace.IsGuardAttached
+            var bypassRule = !isWorkspaceGuarded
                 ? "Guard Detached (Workspace Guard Bypassed)"
                 : "Guard Bypassed (Agent Guard Detached)";
 
@@ -348,46 +349,29 @@ public sealed class PolicyEvaluationService : IPolicyEvaluationService
                 return exact;
             }
 
-            foreach (var ws in snapshot.Workspaces)
-            {
-                if (IsPathInsideOrEqual(normalizedCandidate, ws.Path))
-                {
-                    return ws;
-                }
-            }
-
             if (snapshot.Version > 0)
             {
-                return null;
+                return snapshot.ResolveMostSpecificWorkspace(workspacePath);
             }
         }
 
-        foreach (var ws in _guardrailStore.LoadAllWorkspaces())
-        {
-            if (IsPathInsideOrEqual(normalizedCandidate, ws.Path))
-            {
-                return ws;
-            }
-        }
-
-        return null;
+        var loaded = _guardrailStore.LoadAllWorkspaces();
+        WorkspacePathHierarchy.ApplyHierarchyMetadata(loaded);
+        return WorkspacePathHierarchy.ResolveMostSpecificWorkspace(loaded, workspacePath);
     }
 
-    private static bool IsPathInsideOrEqual(string normalizedCandidate, string? workspacePath)
+    private bool IsWorkspaceEffectivelyGuarded(RuleCacheSnapshot? snapshot, ProjectWorkspace workspace)
     {
-        if (string.IsNullOrWhiteSpace(workspacePath))
+        if (workspace.EffectiveGuardAttached)
         {
-            return false;
+            return true;
         }
 
-        var normalizedRoot = PolicyEngine.NormalizeWindowsPath(workspacePath);
-        if (string.IsNullOrWhiteSpace(normalizedRoot))
-        {
-            return false;
-        }
+        var all = snapshot is not null && snapshot.Version > 0
+            ? snapshot.Workspaces
+            : _guardrailStore.LoadAllWorkspaces();
 
-        return string.Equals(normalizedCandidate, normalizedRoot, StringComparison.OrdinalIgnoreCase)
-            || normalizedCandidate.StartsWith($"{normalizedRoot}\\", StringComparison.OrdinalIgnoreCase);
+        return WorkspacePathHierarchy.GetStrictAncestors(all, workspace.Path).Any(a => a.IsGuardAttached);
     }
 
     private static AgentConfig BuildRuntimeWorkspaceAgent(

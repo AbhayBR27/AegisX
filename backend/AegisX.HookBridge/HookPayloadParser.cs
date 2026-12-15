@@ -49,7 +49,11 @@ internal static class HookPayloadParser
         "files",
         "targets",
         "workspacePaths",
-        "workspace_roots"
+        "workspace_roots",
+        "database_path",
+        "db_path",
+        "database",
+        "db"
     };
 
     private static readonly HashSet<string> CommandOrPromptKeySet = new(StringComparer.OrdinalIgnoreCase)
@@ -700,7 +704,14 @@ internal static class HookPayloadParser
                 ReadString(obj, "directory"),
                 ReadString(obj, "SearchPath"),
                 ReadString(obj, "pattern"),
-                ReadString(obj, "query"));
+                ReadString(obj, "query"),
+                ReadString(obj, "sql"),
+                ReadString(obj, "url"),
+                ReadString(obj, "uri"),
+                ReadString(obj, "database_path"),
+                ReadString(obj, "db_path"),
+                ReadString(obj, "database"),
+                ReadString(obj, "message"));
 
             if (!string.IsNullOrWhiteSpace(direct))
             {

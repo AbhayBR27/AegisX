@@ -83,6 +83,7 @@ public sealed class AgentConfig : ObservableObject
 {
     private bool _guardAttached;
     private bool _connected;
+    private bool _overrideBasicRules;
 
     public required string Id { get; init; }
     public required string Name { get; init; }
@@ -103,6 +104,12 @@ public sealed class AgentConfig : ObservableObject
         set => SetProperty(ref _connected, value);
     }
 
+    public bool OverrideBasicRules
+    {
+        get => _overrideBasicRules;
+        set => SetProperty(ref _overrideBasicRules, value);
+    }
+
     public ObservableCollection<ToolPermission> Permissions { get; init; } = [];
     public ObservableCollection<string> PathJailPatterns { get; init; } = [];
     public ObservableCollection<string> ShellRegexPatterns { get; init; } = [];
@@ -112,9 +119,178 @@ public sealed class AgentConfig : ObservableObject
     public override string ToString() => Name;
 }
 
+public sealed record WorkspaceAncestorRef(string Id, string Name, string Path);
+
+public static class WorkspacePathHierarchy
+{
+    public static string NormalizeComparablePath(string? rawPath)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath))
+        {
+            return string.Empty;
+        }
+
+        var normalized = rawPath.Trim().Replace('/', '\\');
+        if (normalized.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = @"\\" + normalized[8..];
+        }
+        else if (normalized.StartsWith(@"\\?\", StringComparison.Ordinal))
+        {
+            normalized = normalized[4..];
+        }
+
+        try
+        {
+            normalized = Path.GetFullPath(normalized);
+        }
+        catch
+        {
+            // Keep sanitized relative/raw string if GetFullPath rejects synthetic test strings
+        }
+
+        return normalized.Length > 3 ? normalized.TrimEnd(Path.DirectorySeparatorChar) : normalized;
+    }
+
+    public static bool IsStrictAncestorPath(string? ancestorPath, string? candidatePath)
+    {
+        var ancestor = NormalizeComparablePath(ancestorPath);
+        var candidate = NormalizeComparablePath(candidatePath);
+        if (string.IsNullOrEmpty(ancestor) || string.IsNullOrEmpty(candidate))
+        {
+            return false;
+        }
+
+        if (string.Equals(ancestor, candidate, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // Drive root (e.g. "C:\") already ends with '\'
+        var prefix = ancestor[^1] == Path.DirectorySeparatorChar
+            ? ancestor
+            : $"{ancestor}{Path.DirectorySeparatorChar}";
+        return candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsEqualOrDescendantPath(string? workspacePath, string? candidatePath)
+    {
+        var root = NormalizeComparablePath(workspacePath);
+        var candidate = NormalizeComparablePath(candidatePath);
+        if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(candidate))
+        {
+            return false;
+        }
+
+        if (string.Equals(root, candidate, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var prefix = root.EndsWith('\\') ? root : $"{root}\\";
+        return candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static ProjectWorkspace? ResolveMostSpecificWorkspace(
+        IEnumerable<ProjectWorkspace> workspaces,
+        string? candidatePath)
+    {
+        var candidate = NormalizeComparablePath(candidatePath);
+        if (string.IsNullOrEmpty(candidate))
+        {
+            return null;
+        }
+
+        ProjectWorkspace? bestMatch = null;
+        int bestLength = -1;
+
+        foreach (var ws in workspaces)
+        {
+            var root = NormalizeComparablePath(ws.Path);
+            if (string.IsNullOrEmpty(root))
+            {
+                continue;
+            }
+
+            bool matches = string.Equals(candidate, root, StringComparison.OrdinalIgnoreCase) ||
+                           candidate.StartsWith(root.EndsWith('\\') ? root : $"{root}\\", StringComparison.OrdinalIgnoreCase);
+            if (matches && root.Length > bestLength)
+            {
+                bestLength = root.Length;
+                bestMatch = ws;
+            }
+        }
+
+        return bestMatch;
+    }
+
+    public static IReadOnlyList<ProjectWorkspace> GetStrictAncestors(
+        IEnumerable<ProjectWorkspace> workspaces,
+        string? candidatePath)
+    {
+        return workspaces
+            .Where(w => IsStrictAncestorPath(w.Path, candidatePath))
+            .OrderBy(w => NormalizeComparablePath(w.Path).Length)
+            .ThenBy(w => w.Path, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public static IReadOnlyList<ProjectWorkspace> GetStrictDescendants(
+        IEnumerable<ProjectWorkspace> workspaces,
+        string? ancestorPath)
+    {
+        return workspaces
+            .Where(w => IsStrictAncestorPath(ancestorPath, w.Path))
+            .OrderBy(w => NormalizeComparablePath(w.Path).Length)
+            .ThenBy(w => w.Path, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public static void ApplyHierarchyMetadata(IReadOnlyCollection<ProjectWorkspace> workspaces)
+    {
+        var list = workspaces.Where(w => w is not null).ToList();
+        var normalizedPaths = list.ToDictionary(w => w, w => NormalizeComparablePath(w.Path));
+
+        foreach (var ws in list)
+        {
+            var normTarget = normalizedPaths[ws];
+            var ancestors = list
+                .Where(other => !ReferenceEquals(other, ws) &&
+                                !string.Equals(other.Id, ws.Id, StringComparison.OrdinalIgnoreCase) &&
+                                IsStrictAncestorPath(normalizedPaths[other], normTarget))
+                .OrderBy(other => normalizedPaths[other].Length)
+                .ThenBy(other => other.Path, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            bool hasChild = list.Any(other =>
+                !ReferenceEquals(other, ws) &&
+                !string.Equals(other.Id, ws.Id, StringComparison.OrdinalIgnoreCase) &&
+                IsStrictAncestorPath(normTarget, normalizedPaths[other]));
+
+            var guardingAncestors = ancestors
+                .Where(a => a.IsGuardAttached)
+                .Select(a => new WorkspaceAncestorRef(a.Id, a.Name, a.Path))
+                .ToList();
+
+            var nearestGuardingParent = guardingAncestors.Count > 0 ? guardingAncestors[^1] : null;
+            ws.SetHierarchyState(
+                guardingAncestors: guardingAncestors,
+                guardingParentId: nearestGuardingParent?.Id,
+                guardingParentName: nearestGuardingParent?.Name,
+                hasRegisteredParent: ancestors.Count > 0,
+                hasRegisteredChildren: hasChild);
+        }
+    }
+}
+
 public sealed class ProjectWorkspace : ObservableObject
 {
     private bool _isGuardAttached = true;
+    private string? _guardingParentId;
+    private string? _guardingParentName;
+    private IReadOnlyList<WorkspaceAncestorRef> _guardingAncestors = [];
+    private bool _hasRegisteredParent;
+    private bool _hasRegisteredChildren;
 
     public required string Id { get; init; }
     public required string Name { get; init; }
@@ -130,6 +306,8 @@ public sealed class ProjectWorkspace : ObservableObject
             {
                 OnPropertyChanged(nameof(IsGuardDetached));
                 OnPropertyChanged(nameof(GuardEnabled));
+                OnPropertyChanged(nameof(EffectiveGuardAttached));
+                OnPropertyChanged(nameof(EffectiveGuardDetached));
                 OnPropertyChanged(nameof(GuardStateLabel));
             }
         }
@@ -142,6 +320,72 @@ public sealed class ProjectWorkspace : ObservableObject
     {
         get => IsGuardAttached;
         set => IsGuardAttached = value;
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool EffectiveGuardAttached => IsGuardAttached || _guardingAncestors.Count > 0;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool EffectiveGuardDetached => !EffectiveGuardAttached;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? GuardingParentId => _guardingParentId;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? GuardingParentName => _guardingParentName;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<WorkspaceAncestorRef> GuardingAncestors => _guardingAncestors;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasRegisteredParent => _hasRegisteredParent;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasRegisteredChildren => _hasRegisteredChildren;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsGuardedViaParent => !string.IsNullOrWhiteSpace(_guardingParentId);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string GuardingParentBadgeText => !string.IsNullOrWhiteSpace(_guardingParentName)
+        ? $"Guard ON via {_guardingParentName}"
+        : string.Empty;
+
+    public void SetHierarchyState(
+        IReadOnlyList<WorkspaceAncestorRef> guardingAncestors,
+        string? guardingParentId,
+        string? guardingParentName,
+        bool hasRegisteredParent,
+        bool hasRegisteredChildren)
+    {
+        bool prevEffective = EffectiveGuardAttached;
+        bool parentChanged = !string.Equals(_guardingParentId, guardingParentId, StringComparison.OrdinalIgnoreCase) ||
+                             !string.Equals(_guardingParentName, guardingParentName, StringComparison.Ordinal);
+
+        _guardingAncestors = guardingAncestors ?? [];
+        _guardingParentId = guardingParentId;
+        _guardingParentName = guardingParentName;
+        _hasRegisteredParent = hasRegisteredParent;
+        _hasRegisteredChildren = hasRegisteredChildren;
+
+        if (prevEffective != EffectiveGuardAttached || parentChanged)
+        {
+            OnPropertyChanged(nameof(EffectiveGuardAttached));
+            OnPropertyChanged(nameof(EffectiveGuardDetached));
+            OnPropertyChanged(nameof(GuardStateLabel));
+        }
+
+        if (parentChanged)
+        {
+            OnPropertyChanged(nameof(GuardingParentId));
+            OnPropertyChanged(nameof(GuardingParentName));
+            OnPropertyChanged(nameof(IsGuardedViaParent));
+            OnPropertyChanged(nameof(GuardingParentBadgeText));
+        }
+
+        OnPropertyChanged(nameof(GuardingAncestors));
+        OnPropertyChanged(nameof(HasRegisteredParent));
+        OnPropertyChanged(nameof(HasRegisteredChildren));
     }
 
     public string GuardStateLabel => IsGuardAttached ? "ON" : "OFF";

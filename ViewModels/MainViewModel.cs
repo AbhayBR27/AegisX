@@ -20,6 +20,8 @@ public sealed class ProjectOverviewCardItem : ObservableObject
     private string _name = string.Empty;
     private string _path = string.Empty;
     private bool _isGuardAttached = true;
+    private bool _effectiveGuardAttached = true;
+    private string _guardingParentBadgeText = string.Empty;
     private int _liveAgentCount;
 
     public required ProjectWorkspace Workspace { get; set; }
@@ -48,6 +50,33 @@ public sealed class ProjectOverviewCardItem : ObservableObject
         }
     }
 
+    public bool EffectiveGuardAttached
+    {
+        get => _effectiveGuardAttached;
+        set
+        {
+            if (SetProperty(ref _effectiveGuardAttached, value))
+            {
+                OnPropertyChanged(nameof(GuardPillText));
+            }
+        }
+    }
+
+    public string GuardingParentBadgeText
+    {
+        get => _guardingParentBadgeText;
+        set
+        {
+            if (SetProperty(ref _guardingParentBadgeText, value))
+            {
+                OnPropertyChanged(nameof(HasGuardingParent));
+                OnPropertyChanged(nameof(GuardPillText));
+            }
+        }
+    }
+
+    public bool HasGuardingParent => !string.IsNullOrWhiteSpace(_guardingParentBadgeText);
+
     public string GuardPillText => IsGuardAttached ? "Guard Attached" : "Guard Detached";
 
     public int LiveAgentCount
@@ -73,6 +102,92 @@ public sealed class ProjectOverviewCardItem : ObservableObject
     };
 }
 
+public sealed class ActivityLogRowItem : ObservableObject
+{
+    private TelemetryCall _call;
+    private bool _isExpanded;
+
+    public ActivityLogRowItem(TelemetryCall call)
+    {
+        _call = call;
+    }
+
+    public TelemetryCall Call => _call;
+    public string Id => _call.Id;
+    public string TimeShort => FormatTimeShort(_call.Timestamp);
+    public string ExactTimestamp => string.IsNullOrWhiteSpace(_call.Timestamp) ? "—" : _call.Timestamp.Trim();
+    public TelemetryDecision Decision => _call.Decision;
+    public bool IsBlocked => _call.Decision == TelemetryDecision.Blocked;
+    public string StatusText => IsBlocked ? "Blocked" : "Allowed";
+    public string StatusBadgeKey => IsBlocked ? "BLOCKED" : "ALLOWED";
+    public string AgentName => string.IsNullOrWhiteSpace(_call.AgentName) ? "Agent" : _call.AgentName;
+    public string Action => string.IsNullOrWhiteSpace(_call.Tool) ? "action" : _call.Tool;
+    public string Target => string.IsNullOrWhiteSpace(_call.Arguments) ? "—" : _call.Arguments;
+    public string TriggeredRule => string.IsNullOrWhiteSpace(_call.TriggeredRule) ? "Policy evaluation" : _call.TriggeredRule;
+    public string ProjectName => string.IsNullOrWhiteSpace(_call.ProjectName) ? "System" : _call.ProjectName;
+    public string DetailsSummary => $"{ProjectName} · {ExactTimestamp}";
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set
+        {
+            if (SetProperty(ref _isExpanded, value))
+            {
+                OnPropertyChanged(nameof(ChevronGlyph));
+            }
+        }
+    }
+
+    public string ChevronGlyph => _isExpanded ? "\uE70E" : "\uE76C";
+
+    public void UpdateFrom(TelemetryCall call, bool isExpanded)
+    {
+        _call = call;
+        _isExpanded = isExpanded;
+        OnPropertyChanged(nameof(Call));
+        OnPropertyChanged(nameof(Id));
+        OnPropertyChanged(nameof(TimeShort));
+        OnPropertyChanged(nameof(ExactTimestamp));
+        OnPropertyChanged(nameof(Decision));
+        OnPropertyChanged(nameof(IsBlocked));
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(StatusBadgeKey));
+        OnPropertyChanged(nameof(AgentName));
+        OnPropertyChanged(nameof(Action));
+        OnPropertyChanged(nameof(Target));
+        OnPropertyChanged(nameof(TriggeredRule));
+        OnPropertyChanged(nameof(ProjectName));
+        OnPropertyChanged(nameof(DetailsSummary));
+        OnPropertyChanged(nameof(IsExpanded));
+        OnPropertyChanged(nameof(ChevronGlyph));
+    }
+
+    private static string FormatTimeShort(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return "--:--:--";
+        }
+
+        var trimmed = raw.Trim();
+        int dotIdx = trimmed.IndexOf('.');
+        if (dotIdx >= 8 && trimmed.Length >= 8)
+        {
+            return trimmed[..8];
+        }
+
+        if (DateTimeOffset.TryParse(trimmed, out var dto))
+        {
+            return dto.ToLocalTime().ToString("HH:mm:ss");
+        }
+
+        return trimmed.Length > 8 && trimmed[2] == ':' && trimmed[5] == ':'
+            ? trimmed[..8]
+            : trimmed;
+    }
+}
+
 public sealed class MainViewModel : ObservableObject
 {
     private readonly DispatcherQueue? _uiDispatcher;
@@ -85,6 +200,9 @@ public sealed class MainViewModel : ObservableObject
     private readonly WindowsNotificationService? _notificationService;
     private readonly StartupRegistrationService? _startupService;
     private readonly SemaphoreSlim _mutationLock = new(1, 1);
+    private readonly Dictionary<string, long> _workspaceOptimisticSeq = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _workspaceInFlightCount = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Task> _workspaceSyncQueue = new(StringComparer.OrdinalIgnoreCase);
 
     private NavSection _activeSection = NavSection.Dashboard;
     private TelemetryFilter _telemetryFilter = TelemetryFilter.All;
@@ -92,6 +210,9 @@ public sealed class MainViewModel : ObservableObject
     private CliExecutionMode _cliExecutionMode = CliExecutionMode.Allow;
     private string _searchQuery = string.Empty;
     private TelemetryCall? _selectedCall;
+    private bool _isActivityLogExpanded;
+    private ActivityLogRowItem? _latestActivityLogRow;
+    private string? _expandedActivityCallId;
     private ProjectWorkspace? _selectedWorkspace;
     private AgentConfig? _selectedAgent;
     private AgentItemViewModel? _selectedRunningAgent;
@@ -157,10 +278,15 @@ public sealed class MainViewModel : ObservableObject
         FilteredDetectedAgents = [];
         SelectedWorkspaceRunningAgents = [];
         SelectedWorkspaceBasicRules = [];
+        SelectedAgentEffectiveBasicRules = [];
+        SelectedAgentFileMutationRules = [];
+        SelectedAgentSecretsDataRules = [];
+        SelectedAgentExecutionNetworkRules = [];
         ProjectCards = [];
         AllTelemetryCalls = [];
         RecentEvents = [];
         FilteredTelemetryCalls = [];
+        FilteredActivityLogRows = [];
         PendingApprovals = [];
         PendingCliApprovals = [];
 
@@ -228,6 +354,7 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<AgentItemViewModel> SelectedWorkspaceRunningAgents { get; }
     public ObservableCollection<TelemetryCall> AllTelemetryCalls { get; }
     public ObservableCollection<TelemetryCall> FilteredTelemetryCalls { get; }
+    public ObservableCollection<ActivityLogRowItem> FilteredActivityLogRows { get; }
     public ObservableCollection<TelemetryCall> RecentEvents { get; }
     public ObservableCollection<CliApprovalPromptDto> PendingCliApprovals { get; }
 
@@ -314,8 +441,94 @@ public sealed class MainViewModel : ObservableObject
 
     public bool HasSelectedCall => SelectedCall is not null;
 
+    public bool IsActivityLogExpanded
+    {
+        get => _isActivityLogExpanded;
+        set
+        {
+            if (SetProperty(ref _isActivityLogExpanded, value))
+            {
+                OnPropertyChanged(nameof(ActivityLogToggleChevronGlyph));
+                OnPropertyChanged(nameof(ShowCollapsedLatestActivityPreview));
+                OnPropertyChanged(nameof(ShowCollapsedEmptyActivityState));
+                OnPropertyChanged(nameof(ShowExpandedEmptyActivityState));
+                if (value)
+                {
+                    SyncActivityLogExpansionState();
+                }
+            }
+        }
+    }
+
+    public string ActivityLogToggleChevronGlyph => IsActivityLogExpanded ? "\uE70E" : "\uE70D";
+
+    public ActivityLogRowItem? LatestActivityLogRow
+    {
+        get => _latestActivityLogRow;
+        private set
+        {
+            if (SetProperty(ref _latestActivityLogRow, value))
+            {
+                OnPropertyChanged(nameof(HasLatestActivityLog));
+                OnPropertyChanged(nameof(ShowCollapsedLatestActivityPreview));
+                OnPropertyChanged(nameof(ShowCollapsedEmptyActivityState));
+            }
+        }
+    }
+
+    public bool HasLatestActivityLog => LatestActivityLogRow is not null;
+    public bool ShowCollapsedLatestActivityPreview => !IsActivityLogExpanded && HasLatestActivityLog;
+    public bool ShowCollapsedEmptyActivityState => !IsActivityLogExpanded && !HasLatestActivityLog;
+    public bool HasFilteredActivityLogRows => FilteredActivityLogRows.Count > 0;
+    public bool ShowExpandedEmptyActivityState => IsActivityLogExpanded && FilteredActivityLogRows.Count == 0;
+    public string ActivityLogSummaryText
+    {
+        get
+        {
+            int total = AllTelemetryCalls.Count;
+            int blocked = AllTelemetryCalls.Count(c => c.Decision == TelemetryDecision.Blocked);
+            string eventLabel = total == 1 ? "event" : "events";
+            return $"{total} {eventLabel} · {blocked} blocked";
+        }
+    }
+
     public ObservableCollection<ToolPermission> SelectedWorkspaceBasicRules { get; }
+    public ObservableCollection<ToolPermission> SelectedAgentEffectiveBasicRules { get; }
+    public ObservableCollection<ToolPermission> SelectedAgentFileMutationRules { get; }
+    public ObservableCollection<ToolPermission> SelectedAgentSecretsDataRules { get; }
+    public ObservableCollection<ToolPermission> SelectedAgentExecutionNetworkRules { get; }
     public ObservableCollection<ProjectOverviewCardItem> ProjectCards { get; }
+
+    public bool SelectedAgentOverrideBasicRules => SelectedAgent?.OverrideBasicRules ?? false;
+
+    public string SelectedAgentInheritanceSummaryText
+    {
+        get
+        {
+            var basic = ToolActionMapper.NormalizeBasicRules(SelectedWorkspace?.BasicRules);
+            static string ShortDecision(ToolPermission? p) =>
+                p?.Decision == PolicyRuleDecision.Block ? "Block" : "Allow";
+
+            var r = ShortDecision(basic.FirstOrDefault(x => x.Tool == ToolActionMapper.ReadFile));
+            var l = ShortDecision(basic.FirstOrDefault(x => x.Tool == ToolActionMapper.ListDirectory));
+            var s = ShortDecision(basic.FirstOrDefault(x => x.Tool == ToolActionMapper.SearchFile));
+
+            return SelectedAgentOverrideBasicRules
+                ? $"Custom override active (Project baseline: Read {r} · List {l} · Search {s})"
+                : $"Inheriting Project Baseline: Read {r} · List {l} · Search {s}";
+        }
+    }
+
+    public string SelectedAgentHeaderSubtitle =>
+        SelectedAgentOverrideBasicRules
+            ? "Overriding Project Basic Rules + Per-Agent Command Rules (Binary Allow | Block)"
+            : "Inheriting Project Basic Rules + Per-Agent Command Rules (Binary Allow | Block)";
+
+    public bool IsSafePresetActiveForSelectedAgent =>
+        ToolActionMapper.IsSafePresetActive(SelectedWorkspace?.BasicRules, SelectedAgent);
+
+    public string SafePresetButtonLabel =>
+        IsSafePresetActiveForSelectedAgent ? "Safe Preset Active" : "Safe Preset";
 
     public ProjectWorkspace? SelectedWorkspace
     {
@@ -327,9 +540,7 @@ public sealed class MainViewModel : ObservableObject
                 SyncSelectedWorkspaceBasicRules(value);
                 OnPropertyChanged(nameof(SelectedWorkspaceHeaderTitle));
                 OnPropertyChanged(nameof(SelectedWorkspaceSubtitle));
-                OnPropertyChanged(nameof(SelectedWorkspaceGuardLabel));
-                OnPropertyChanged(nameof(SelectedWorkspaceGuardAttached));
-                OnPropertyChanged(nameof(SelectedWorkspaceGuardDetached));
+                RaiseSelectedWorkspaceGuardProperties();
                 OnPropertyChanged(nameof(HasSelectedWorkspace));
                 OnPropertyChanged(nameof(SelectedAgentCanDelete));
                 SyncSelectedWorkspaceRunningAgents();
@@ -357,6 +568,7 @@ public sealed class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(SelectedAgentCanDelete));
                 OnPropertyChanged(nameof(SelectedRunningAgentArchetype));
                 OnPropertyChanged(nameof(SelectedRunningAgentPidText));
+                SyncSelectedAgentRuleGroups();
                 RaiseProjectNavigationProperties();
             }
         }
@@ -394,9 +606,78 @@ public sealed class MainViewModel : ObservableObject
                 ? $"{SelectedWorkspace.Name}  •  {SelectedAgent.Name}"
                 : SelectedWorkspace.Name;
     public string SelectedWorkspaceSubtitle => SelectedWorkspace is null ? "Workspace: None selected" : SelectedWorkspace.WorkspaceSubtitle;
-    public bool SelectedWorkspaceGuardAttached => SelectedWorkspace?.IsGuardAttached ?? true;
+    public bool SelectedWorkspaceGuardAttached => SelectedWorkspace?.IsGuardAttached ?? false;
     public bool SelectedWorkspaceGuardDetached => SelectedWorkspace is not null && !SelectedWorkspace.IsGuardAttached;
     public string SelectedWorkspaceGuardLabel => SelectedWorkspace?.IsGuardAttached == true ? "Guard Attached" : "Guard Detached";
+    public bool SelectedWorkspaceGuardedViaParent => false;
+    public string SelectedWorkspaceGuardingParentBadgeText => SelectedWorkspace?.GuardingParentBadgeText ?? string.Empty;
+
+    private void RaiseSelectedWorkspaceGuardProperties()
+    {
+        OnPropertyChanged(nameof(SelectedWorkspaceGuardAttached));
+        OnPropertyChanged(nameof(SelectedWorkspaceGuardDetached));
+        OnPropertyChanged(nameof(SelectedWorkspaceGuardLabel));
+        OnPropertyChanged(nameof(SelectedWorkspaceGuardedViaParent));
+        OnPropertyChanged(nameof(SelectedWorkspaceGuardingParentBadgeText));
+    }
+
+    private void RefreshWorkspaceHierarchyMetadata()
+    {
+        WorkspacePathHierarchy.ApplyHierarchyMetadata(Workspaces);
+        RaiseSelectedWorkspaceGuardProperties();
+        SyncProjectCards();
+    }
+
+    public IReadOnlyList<WorkspaceAncestorRef> GetActiveGuardingAncestors(ProjectWorkspace? workspace)
+    {
+        if (workspace is null)
+        {
+            return [];
+        }
+
+        var result = new List<WorkspaceAncestorRef>();
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var anc in WorkspacePathHierarchy.GetStrictAncestors(Workspaces, workspace.Path))
+        {
+            if (ReferenceEquals(anc, workspace) ||
+                string.Equals(anc.Id, workspace.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (anc.IsGuardAttached && seenIds.Add(anc.Id))
+            {
+                result.Add(new WorkspaceAncestorRef(anc.Id, anc.Name, anc.Path));
+            }
+        }
+
+        foreach (var fallback in workspace.GuardingAncestors)
+        {
+            if (seenIds.Contains(fallback.Id) ||
+                string.Equals(fallback.Id, workspace.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            // Prefer live Workspaces state when the workspace record exists locally.
+            var liveMatch = Workspaces.FirstOrDefault(w => string.Equals(w.Id, fallback.Id, StringComparison.OrdinalIgnoreCase));
+            if (liveMatch is not null)
+            {
+                continue;
+            }
+
+            if (WorkspacePathHierarchy.IsStrictAncestorPath(fallback.Path, workspace.Path) && seenIds.Add(fallback.Id))
+            {
+                result.Add(fallback);
+            }
+        }
+
+        return result
+            .OrderBy(a => WorkspacePathHierarchy.NormalizeComparablePath(a.Path).Length)
+            .ThenBy(a => a.Path, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
 
     public PendingApprovalRequest? PendingApproval => PendingApprovals.FirstOrDefault();
     public bool HasPendingApproval => PendingApprovals.Count > 0;
@@ -490,6 +771,7 @@ public sealed class MainViewModel : ObservableObject
 
     public int LiveAgentCount => DetectedAgents.Count;
     public string LiveAgentsHeading => $"LIVE RUNNING AGENTS ({DetectedAgents.Count})";
+    public string RunningAgentsHeaderText => $"Running Agents ({DetectedAgents.Count})";
     public string SelectedAgentArchetypeFilter
     {
         get => _selectedAgentArchetypeFilter;
@@ -511,6 +793,13 @@ public sealed class MainViewModel : ObservableObject
         $"Agentic App ({DetectedAgents.Count(a => string.Equals(a.AgentArchetype, "Agentic App", StringComparison.OrdinalIgnoreCase))})";
     public string AgentFilterCliLabel =>
         $"Agentic CLI ({DetectedAgents.Count(a => string.Equals(a.AgentArchetype, "Agentic CLI", StringComparison.OrdinalIgnoreCase))})";
+    public string CompactFilterAllLabel => $"All {DetectedAgents.Count}";
+    public string CompactFilterIdeLabel =>
+        $"IDE {DetectedAgents.Count(a => string.Equals(a.AgentArchetype, "Agentic IDE", StringComparison.OrdinalIgnoreCase))}";
+    public string CompactFilterAppLabel =>
+        $"App {DetectedAgents.Count(a => string.Equals(a.AgentArchetype, "Agentic App", StringComparison.OrdinalIgnoreCase))}";
+    public string CompactFilterCliLabel =>
+        $"CLI {DetectedAgents.Count(a => string.Equals(a.AgentArchetype, "Agentic CLI", StringComparison.OrdinalIgnoreCase))}";
     public bool HasFilteredDetectedAgents => FilteredDetectedAgents.Count > 0;
     public bool ShowNoMatchingFilteredAgentsEmptyState => DetectedAgents.Count > 0 && FilteredDetectedAgents.Count == 0;
     public bool HasSelectedWorkspaceRunningAgents => SelectedWorkspaceRunningAgents.Count > 0;
@@ -745,9 +1034,7 @@ public sealed class MainViewModel : ObservableObject
             : null;
         SelectedAgent = targetAgent;
         SyncSelectedWorkspaceBasicRules(workspace);
-        OnPropertyChanged(nameof(SelectedWorkspaceGuardAttached));
-        OnPropertyChanged(nameof(SelectedWorkspaceGuardDetached));
-        OnPropertyChanged(nameof(SelectedWorkspaceGuardLabel));
+        RaiseSelectedWorkspaceGuardProperties();
 
         RaiseProjectNavigationProperties();
         RaiseDashboardComputedProperties();
@@ -755,6 +1042,44 @@ public sealed class MainViewModel : ObservableObject
     }
 
     public void OpenWorkspaceDetail(ProjectWorkspace workspace) => SelectWorkspace(workspace);
+
+    public ProjectWorkspace? ResolveWorkspaceForLiveAgent(AgentItemViewModel? liveAgent)
+    {
+        if (liveAgent is null)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(liveAgent.MatchedWorkspaceId))
+        {
+            var byId = Workspaces.FirstOrDefault(w =>
+                string.Equals(w.Id, liveAgent.MatchedWorkspaceId, StringComparison.OrdinalIgnoreCase));
+            if (byId is not null)
+            {
+                return byId;
+            }
+        }
+
+        var candidatePath = !string.IsNullOrWhiteSpace(liveAgent.WorkingDirectory)
+            ? liveAgent.WorkingDirectory
+            : liveAgent.ProjectPath;
+        var normCandidate = PolicyEngine.NormalizeWindowsPath(candidatePath);
+        if (string.IsNullOrEmpty(normCandidate))
+        {
+            return null;
+        }
+
+        return Workspaces
+            .Where(w =>
+            {
+                var normWs = PolicyEngine.NormalizeWindowsPath(w.Path);
+                return !string.IsNullOrEmpty(normWs) &&
+                       (string.Equals(normCandidate, normWs, StringComparison.Ordinal) ||
+                        normCandidate.StartsWith($"{normWs}\\", StringComparison.Ordinal));
+            })
+            .OrderByDescending(w => PolicyEngine.NormalizeWindowsPath(w.Path).Length)
+            .FirstOrDefault();
+    }
 
     public void CloseWorkspaceToOverview()
     {
@@ -781,136 +1106,201 @@ public sealed class MainViewModel : ObservableObject
     public Task<(bool Ok, string? Error)> ToggleWorkspaceGuardAsync(ProjectWorkspace workspace, bool enabled) =>
         SetWorkspaceGuardAttachedAsync(workspace, enabled);
 
-    public Task<(bool Ok, string? Error)> SetSelectedWorkspaceGuardAttachedAsync(bool attached)
+    public Task<(bool Ok, string? Error)> SetSelectedWorkspaceGuardAttachedAsync(bool attached, bool disableGuardingAncestors = false)
     {
         if (SelectedWorkspace is null)
         {
             return Task.FromResult<(bool, string?)>((false, "No project workspace selected."));
         }
 
-        return SetWorkspaceGuardAttachedAsync(SelectedWorkspace, attached);
+        return SetWorkspaceGuardAttachedAsync(SelectedWorkspace, attached, disableGuardingAncestors);
     }
 
-    public Task<(bool Ok, string? Error)> SetWorkspaceGuardAttachedAsync(ProjectWorkspace workspace, bool attached)
+    public async Task<(bool Ok, string? Error)> SetWorkspaceGuardAttachedAsync(
+        ProjectWorkspace workspace,
+        bool attached,
+        bool disableGuardingAncestors = false)
     {
-        return RunGuardedAsync<(bool Ok, string? Error)>(async () =>
+        var targetWs = Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspace.Id, StringComparison.OrdinalIgnoreCase))
+            ?? workspace;
+
+        var ancestorRollback = new List<(ProjectWorkspace Ws, bool Previous)>();
+        if (!attached && disableGuardingAncestors)
         {
-            var targetWs = Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspace.Id, StringComparison.OrdinalIgnoreCase))
-                ?? workspace;
-
-            if (_pipeClient is { IsConnected: true })
+            foreach (var anc in WorkspacePathHierarchy.GetStrictAncestors(Workspaces, targetWs.Path))
             {
-                var resp = await _pipeClient.SetWorkspaceGuardAttachedAsync(
-                    new WorkspaceSetGuardAttachedRequest(targetWs.Id, attached)).ConfigureAwait(true);
-
-                if (!resp.Ok)
+                if (anc.IsGuardAttached)
                 {
-                    return (false, resp.Error ?? "Failed to update workspace Attach Guard state.");
-                }
-
-                if (resp.Workspace is not null)
-                {
-                    ApplyPersistedWorkspaceGuardrails(targetWs, FromDto(resp.Workspace));
-                }
-                else
-                {
-                    targetWs.IsGuardAttached = attached;
+                    ancestorRollback.Add((anc, anc.IsGuardAttached));
                 }
             }
-            else
-            {
-                targetWs.IsGuardAttached = attached;
-            }
+        }
 
-            if (!ReferenceEquals(targetWs, workspace))
-            {
-                workspace.IsGuardAttached = targetWs.IsGuardAttached;
-            }
+        bool previousAttached = targetWs.IsGuardAttached;
+        long seq = NextWorkspaceOptimisticSeq(targetWs.Id);
 
+        // Apply optimistically on the UI thread with zero visual tree resets (< 1 ms feedback).
+        foreach (var (anc, _) in ancestorRollback)
+        {
+            anc.IsGuardAttached = false;
+        }
+        targetWs.IsGuardAttached = attached;
+        if (!ReferenceEquals(targetWs, workspace))
+        {
+            workspace.IsGuardAttached = attached;
+        }
+
+        RefreshWorkspaceHierarchyMetadata();
+        RaiseDashboardComputedProperties();
+
+        if (_pipeClient is not { IsConnected: true })
+        {
+            foreach (var (anc, _) in ancestorRollback)
+            {
+                SaveWorkspaceLocal(anc);
+            }
             SaveWorkspaceLocal(targetWs);
-            OnPropertyChanged(nameof(SelectedWorkspaceGuardAttached));
-            OnPropertyChanged(nameof(SelectedWorkspaceGuardDetached));
-            OnPropertyChanged(nameof(SelectedWorkspaceGuardLabel));
-            RaiseDashboardComputedProperties();
+            ClearError();
             return (true, null);
-        }, "set workspace Attach Guard");
+        }
+
+        return await EnqueueWorkspaceMutationAsync(targetWs.Id, async () =>
+        {
+            var resp = await _pipeClient.SetWorkspaceGuardAttachedAsync(
+                new WorkspaceSetGuardAttachedRequest(targetWs.Id, attached, disableGuardingAncestors)).ConfigureAwait(true);
+
+            if (!resp.Ok)
+            {
+                var err = resp.Error ?? "Failed to update workspace Attach Guard state.";
+                if (IsLatestWorkspaceSeq(targetWs.Id, seq))
+                {
+                    foreach (var (anc, prev) in ancestorRollback)
+                    {
+                        anc.IsGuardAttached = prev;
+                    }
+                    targetWs.IsGuardAttached = previousAttached;
+                    if (!ReferenceEquals(targetWs, workspace))
+                    {
+                        workspace.IsGuardAttached = previousAttached;
+                    }
+
+                    RefreshWorkspaceHierarchyMetadata();
+                    RaiseDashboardComputedProperties();
+                }
+
+                ReportNonFatalError(err);
+                return (false, err);
+            }
+
+            if (resp.Workspace is not null && IsLatestWorkspaceSeq(targetWs.Id, seq))
+            {
+                ApplyPersistedWorkspaceGuardrails(targetWs, FromDto(resp.Workspace));
+                if (!ReferenceEquals(targetWs, workspace))
+                {
+                    workspace.IsGuardAttached = targetWs.IsGuardAttached;
+                }
+
+                RefreshWorkspaceHierarchyMetadata();
+                RaiseDashboardComputedProperties();
+            }
+
+            ClearError();
+            return (true, null);
+        }, "set workspace Attach Guard").ConfigureAwait(true);
     }
 
-    public Task<(bool Ok, string? Error)> SetBasicRuleDecisionAsync(ToolPermission basicRule, PolicyRuleDecision decision)
+    public async Task<(bool Ok, string? Error)> SetBasicRuleDecisionAsync(ToolPermission basicRule, PolicyRuleDecision decision)
     {
         var workspace = SelectedWorkspace;
         if (workspace is null)
         {
-            return Task.FromResult<(bool, string?)>((false, "No project workspace selected."));
+            return (false, "No project workspace selected.");
         }
 
         var clamped = decision == PolicyRuleDecision.Block ? PolicyRuleDecision.Block : PolicyRuleDecision.Allow;
         var canonical = ToolActionMapper.NormalizeTool(basicRule.Tool);
+        var previousBasicSnapshot = ToolActionMapper.NormalizeBasicRules(workspace.BasicRules)
+            .Select(r => new ToolPermission { Tool = r.Tool, Scope = r.Scope, Decision = r.Decision, IsCustomized = false })
+            .ToList();
 
-        return RunGuardedAsync<(bool Ok, string? Error)>(async () =>
+        var nextBasicRules = previousBasicSnapshot
+            .Select(r => string.Equals(r.Tool, canonical, StringComparison.OrdinalIgnoreCase)
+                ? new ToolPermission { Tool = r.Tool, Scope = r.Scope, Decision = clamped, IsCustomized = false }
+                : new ToolPermission { Tool = r.Tool, Scope = r.Scope, Decision = r.Decision, IsCustomized = false })
+            .ToList();
+
+        long seq = NextWorkspaceOptimisticSeq(workspace.Id);
+
+        // Update BasicRules and non-customized agent permissions in place (no .Clear() rebuild / flicker).
+        UpdateBasicRulesCollectionInPlace(workspace.BasicRules, nextBasicRules);
+        foreach (var ag in workspace.Agents)
         {
-            var nextBasicRules = ToolActionMapper.NormalizeBasicRules(workspace.BasicRules)
-                .Select(r => string.Equals(r.Tool, canonical, StringComparison.OrdinalIgnoreCase)
-                    ? new ToolPermission { Tool = r.Tool, Scope = r.Scope, Decision = clamped, IsCustomized = false }
-                    : new ToolPermission { Tool = r.Tool, Scope = r.Scope, Decision = r.Decision, IsCustomized = false })
-                .ToList();
-
-            if (_pipeClient is { IsConnected: true })
+            for (int i = 0; i < ag.Permissions.Count; i++)
             {
-                var resp = await _pipeClient.UpdateWorkspaceBasicRulesAsync(
-                    new WorkspaceUpdateBasicRulesRequest(
-                        workspace.Id,
-                        nextBasicRules.Select(r => r.ToDto()).ToList())).ConfigureAwait(true);
-
-                if (!resp.Ok)
+                var p = ag.Permissions[i];
+                var normTool = ToolActionMapper.NormalizeTool(p.Tool);
+                if (string.Equals(normTool, canonical, StringComparison.OrdinalIgnoreCase) && !p.IsCustomized)
                 {
-                    return (false, resp.Error ?? "Failed updating project Basic Rules.");
-                }
-
-                if (resp.Workspace is not null)
-                {
-                    ApplyPersistedWorkspaceGuardrails(workspace, FromDto(resp.Workspace));
-                }
-            }
-            else
-            {
-                workspace.BasicRules.Clear();
-                foreach (var r in nextBasicRules)
-                {
-                    workspace.BasicRules.Add(r);
-                }
-
-                foreach (var ag in workspace.Agents)
-                {
-                    for (int i = 0; i < ag.Permissions.Count; i++)
+                    if (!string.Equals(p.Tool, canonical, StringComparison.Ordinal))
                     {
-                        var p = ag.Permissions[i];
-                        var normTool = ToolActionMapper.NormalizeTool(p.Tool);
-                        if (string.Equals(normTool, canonical, StringComparison.OrdinalIgnoreCase) && !p.IsCustomized)
+                        ag.Permissions[i] = new ToolPermission
                         {
-                            if (!string.Equals(p.Tool, canonical, StringComparison.Ordinal))
-                            {
-                                ag.Permissions[i] = new ToolPermission
-                                {
-                                    Tool = canonical,
-                                    Scope = p.Scope,
-                                    Decision = clamped,
-                                    IsCustomized = false
-                                };
-                            }
-                            else
-                            {
-                                p.Decision = clamped;
-                            }
-                        }
+                            Tool = canonical,
+                            Scope = p.Scope,
+                            Decision = clamped,
+                            IsCustomized = false
+                        };
+                    }
+                    else
+                    {
+                        p.Decision = clamped;
                     }
                 }
             }
+        }
 
-            SyncSelectedWorkspaceBasicRules(workspace);
+        SyncSelectedWorkspaceBasicRules(workspace);
+        SyncSelectedAgentRuleGroups();
+        RaiseDashboardComputedProperties();
+
+        if (_pipeClient is not { IsConnected: true })
+        {
             SaveWorkspaceLocal(workspace);
+            ClearError();
             return (true, null);
-        }, "update Basic Rules");
+        }
+
+        return await EnqueueWorkspaceMutationAsync(workspace.Id, async () =>
+        {
+            var resp = await _pipeClient.UpdateWorkspaceBasicRulesAsync(
+                new WorkspaceUpdateBasicRulesRequest(
+                    workspace.Id,
+                    nextBasicRules.Select(r => r.ToDto()).ToList())).ConfigureAwait(true);
+
+            if (!resp.Ok)
+            {
+                var err = resp.Error ?? "Failed updating project Basic Rules.";
+                if (IsLatestWorkspaceSeq(workspace.Id, seq))
+                {
+                    UpdateBasicRulesCollectionInPlace(workspace.BasicRules, previousBasicSnapshot);
+                    SyncSelectedWorkspaceBasicRules(workspace);
+                    RaiseDashboardComputedProperties();
+                }
+
+                ReportNonFatalError(err);
+                return (false, err);
+            }
+
+            if (resp.Workspace is not null && IsLatestWorkspaceSeq(workspace.Id, seq))
+            {
+                ApplyPersistedWorkspaceGuardrails(workspace, FromDto(resp.Workspace));
+                SyncSelectedWorkspaceBasicRules(workspace);
+                RaiseDashboardComputedProperties();
+            }
+
+            ClearError();
+            return (true, null);
+        }, "update Basic Rules").ConfigureAwait(true);
     }
 
     public Task<(bool Ok, string? Error)> SelectOrConfigureLiveAgentAsync(AgentItemViewModel liveAgent)
@@ -976,13 +1366,115 @@ public sealed class MainViewModel : ObservableObject
             return Task.FromResult<(bool, string?)>((false, "No agent selected."));
         }
 
-        return UpdateSelectedAgentRulesRemoteOrLocalAsync(
+        return UpdateSelectedAgentRulesOptimisticAsync(
             agent,
             guardAttached: enabled,
-            nextPermissions: agent.Permissions.ToList(),
+            overrideBasicRules: agent.OverrideBasicRules,
+            nextPermissions: BuildNormalizedAgentPermissionsList(agent, SelectedWorkspace, agent.OverrideBasicRules),
             nextPathPatterns: agent.PathJailPatterns.ToList(),
             nextRegexPatterns: agent.ShellRegexPatterns.ToList(),
-            commitUiChanges: () => agent.GuardAttached = enabled);
+            applyOptimisticUi: () => agent.GuardAttached = enabled);
+    }
+
+    public Task<(bool Ok, string? Error)> SetSelectedAgentOverrideBasicRulesAsync(bool overrideEnabled)
+    {
+        var agent = SelectedAgent;
+        if (agent is null)
+        {
+            return Task.FromResult<(bool, string?)>((false, "No agent selected."));
+        }
+
+        var nextPerms = BuildNormalizedAgentPermissionsList(agent, SelectedWorkspace, overrideEnabled);
+        return UpdateSelectedAgentRulesOptimisticAsync(
+            agent,
+            guardAttached: agent.GuardAttached,
+            overrideBasicRules: overrideEnabled,
+            nextPermissions: nextPerms,
+            nextPathPatterns: agent.PathJailPatterns.ToList(),
+            nextRegexPatterns: agent.ShellRegexPatterns.ToList(),
+            applyOptimisticUi: () =>
+            {
+                agent.OverrideBasicRules = overrideEnabled;
+                UpdatePermissionsCollectionInPlace(agent.Permissions, nextPerms);
+            });
+    }
+
+    public Task<(bool Ok, string? Error)> ResetSelectedAgentBasicRulesToProjectAsync() =>
+        SetSelectedAgentOverrideBasicRulesAsync(false);
+
+    public async Task<(bool Ok, string? Error)> ApplySafePresetToSelectedAgentAsync()
+    {
+        var agent = SelectedAgent;
+        var workspace = SelectedWorkspace;
+        if (agent is null || workspace is null)
+        {
+            return (false, "Select a project agent first.");
+        }
+
+        var wsId = workspace.Id;
+        var prevAgentSnapshot = CloneAgentConfig(agent);
+        var normalizedBasic = ToolActionMapper.NormalizeBasicRules(workspace.BasicRules);
+        bool needsOverride = normalizedBasic.Any(r => r.Decision != PolicyRuleDecision.Allow);
+
+        var nextPerms = new List<ToolPermission>();
+        foreach (var basic in normalizedBasic)
+        {
+            nextPerms.Add(new ToolPermission
+            {
+                Tool = basic.Tool,
+                Scope = basic.Scope,
+                Decision = needsOverride ? PolicyRuleDecision.Allow : basic.Decision,
+                IsCustomized = needsOverride
+            });
+        }
+
+        foreach (var cmd in ToolActionMapper.CreateSafePresetAgentCommandRules())
+        {
+            nextPerms.Add(cmd);
+        }
+
+        long seq = NextWorkspaceOptimisticSeq(wsId);
+
+        agent.OverrideBasicRules = needsOverride;
+        UpdatePermissionsCollectionInPlace(agent.Permissions, nextPerms);
+        SyncSelectedAgentRuleGroups();
+        RaiseDashboardComputedProperties();
+
+        if (_pipeClient is not { IsConnected: true })
+        {
+            SaveWorkspaceLocal(workspace);
+            ClearError();
+            return (true, null);
+        }
+
+        return await EnqueueWorkspaceMutationAsync(wsId, async () =>
+        {
+            var resp = await _pipeClient.ApplySafePresetAsync(new AgentApplySafePresetRequest(agent.Id)).ConfigureAwait(true);
+            if (!resp.Ok)
+            {
+                var err = resp.Error ?? "Daemon rejected Safe Preset update.";
+                if (IsLatestWorkspaceSeq(wsId, seq))
+                {
+                    RestoreAgentSnapshotInPlace(agent, prevAgentSnapshot);
+                    SyncSelectedAgentRuleGroups();
+                    RaiseDashboardComputedProperties();
+                }
+
+                ReportNonFatalError(err);
+                return (false, err);
+            }
+
+            if (resp.Workspace is not null && IsLatestWorkspaceSeq(wsId, seq))
+            {
+                ApplyPersistedWorkspaceGuardrails(workspace, FromDto(resp.Workspace));
+                SyncSelectedWorkspaceBasicRules(workspace);
+                SyncSelectedAgentRuleGroups();
+                RaiseDashboardComputedProperties();
+            }
+
+            ClearError();
+            return (true, null);
+        }, "apply Safe Preset").ConfigureAwait(true);
     }
 
     public Task<(bool Ok, string? Error)> SetToolPermissionDecisionAsync(ToolPermission permission, PolicyRuleDecision decision)
@@ -993,171 +1485,35 @@ public sealed class MainViewModel : ObservableObject
             return Task.FromResult<(bool, string?)>((false, "No agent selected."));
         }
 
+        var binaryDecision = ToolActionMapper.NormalizeBinaryDecision(decision);
         var canonical = ToolActionMapper.NormalizeTool(permission.Tool);
-        var markCustomized = permission.IsCustomized || ToolActionMapper.IsBasicRuleTool(canonical);
+        bool isBasic = ToolActionMapper.IsBasicRuleTool(canonical);
+        bool nextOverride = agent.OverrideBasicRules || isBasic;
 
-        var updatedPermissions = agent.Permissions
-            .Select(p => ReferenceEquals(p, permission)
-                ? new ToolPermission { Tool = p.Tool, Scope = p.Scope, Decision = decision, IsCustomized = markCustomized }
-                : p)
-            .ToList();
-
-        return UpdateSelectedAgentRulesRemoteOrLocalAsync(
-            agent,
-            agent.GuardAttached,
-            updatedPermissions,
-            agent.PathJailPatterns.ToList(),
-            agent.ShellRegexPatterns.ToList(),
-            commitUiChanges: () =>
+        var nextPerms = BuildNormalizedAgentPermissionsList(agent, SelectedWorkspace, nextOverride);
+        foreach (var p in nextPerms)
+        {
+            if (string.Equals(p.Tool, canonical, StringComparison.OrdinalIgnoreCase))
             {
-                permission.Decision = decision;
-                permission.IsCustomized = markCustomized;
-            });
-    }
-
-    public Task<(bool Ok, string? Error)> TryAddOrUpdateToolPermissionAsync(
-        string toolName,
-        string scope,
-        PolicyRuleDecision decision)
-    {
-        var agent = SelectedAgent;
-        if (agent is null)
-        {
-            return Task.FromResult<(bool, string?)>((false, "Select a project agent first."));
-        }
-
-        var trimmedTool = ToolActionMapper.NormalizeTool(toolName);
-        var trimmedScope = (scope ?? string.Empty).Trim();
-        if (string.IsNullOrEmpty(trimmedTool))
-        {
-            return Task.FromResult<(bool, string?)>((false, "Tool name is required (e.g. fetch_url)."));
-        }
-
-        if (string.IsNullOrEmpty(trimmedScope))
-        {
-            trimmedScope = "Custom tool guardrail";
-        }
-
-        bool isBasicTool = ToolActionMapper.IsBasicRuleTool(trimmedTool);
-        var nextPermissions = new List<ToolPermission>(agent.Permissions.Count + 1);
-        bool replaced = false;
-        foreach (var perm in agent.Permissions)
-        {
-            if (string.Equals(ToolActionMapper.NormalizeTool(perm.Tool), trimmedTool, StringComparison.OrdinalIgnoreCase))
-            {
-                nextPermissions.Add(new ToolPermission { Tool = trimmedTool, Scope = trimmedScope, Decision = decision, IsCustomized = isBasicTool || perm.IsCustomized });
-                replaced = true;
-            }
-            else
-            {
-                nextPermissions.Add(perm);
+                p.Decision = binaryDecision;
+                p.IsCustomized = true;
             }
         }
 
-        if (!replaced)
-        {
-            nextPermissions.Add(new ToolPermission { Tool = trimmedTool, Scope = trimmedScope, Decision = decision, IsCustomized = isBasicTool });
-        }
-
-        return UpdateSelectedAgentRulesRemoteOrLocalAsync(
+        return UpdateSelectedAgentRulesOptimisticAsync(
             agent,
             agent.GuardAttached,
-            nextPermissions,
+            nextOverride,
+            nextPerms,
             agent.PathJailPatterns.ToList(),
             agent.ShellRegexPatterns.ToList(),
-            commitUiChanges: () =>
+            applyOptimisticUi: () =>
             {
-                var existing = agent.Permissions.FirstOrDefault(
-                    p => string.Equals(ToolActionMapper.NormalizeTool(p.Tool), trimmedTool, StringComparison.OrdinalIgnoreCase));
-                if (existing is not null)
-                {
-                    int idx = agent.Permissions.IndexOf(existing);
-                    if (!string.Equals(existing.Tool, trimmedTool, StringComparison.Ordinal) && idx >= 0)
-                    {
-                        agent.Permissions[idx] = new ToolPermission
-                        {
-                            Tool = trimmedTool,
-                            Scope = trimmedScope,
-                            Decision = decision,
-                            IsCustomized = isBasicTool || existing.IsCustomized
-                        };
-                    }
-                    else
-                    {
-                        existing.Scope = trimmedScope;
-                        existing.Decision = decision;
-                        existing.IsCustomized = isBasicTool || existing.IsCustomized;
-                    }
-                }
-                else
-                {
-                    agent.Permissions.Add(new ToolPermission
-                    {
-                        Tool = trimmedTool,
-                        Scope = trimmedScope,
-                        Decision = decision,
-                        IsCustomized = isBasicTool
-                    });
-                }
+                agent.OverrideBasicRules = nextOverride;
+                permission.Decision = binaryDecision;
+                permission.IsCustomized = true;
+                UpdatePermissionsCollectionInPlace(agent.Permissions, nextPerms);
             });
-    }
-
-    public Task<(bool Ok, string? Error)> RemoveToolPermissionAsync(ToolPermission permission)
-    {
-        var agent = SelectedAgent;
-        if (agent is null)
-        {
-            return Task.FromResult<(bool, string?)>((false, "Select a project agent first."));
-        }
-
-        var canonical = ToolActionMapper.NormalizeTool(permission.Tool);
-        if (ToolActionMapper.IsBasicRuleTool(canonical) && SelectedWorkspace is not null)
-        {
-            var basicMatch = ToolActionMapper.NormalizeBasicRules(SelectedWorkspace.BasicRules)
-                .FirstOrDefault(r => string.Equals(r.Tool, canonical, StringComparison.OrdinalIgnoreCase));
-            var inheritedDecision = basicMatch?.Decision ?? PolicyRuleDecision.Allow;
-
-            var resetPermissions = agent.Permissions
-                .Select(p => ReferenceEquals(p, permission)
-                    ? new ToolPermission { Tool = canonical, Scope = p.Scope, Decision = inheritedDecision, IsCustomized = false }
-                    : p)
-                .ToList();
-
-            return UpdateSelectedAgentRulesRemoteOrLocalAsync(
-                agent,
-                agent.GuardAttached,
-                resetPermissions,
-                agent.PathJailPatterns.ToList(),
-                agent.ShellRegexPatterns.ToList(),
-                commitUiChanges: () =>
-                {
-                    int idx = agent.Permissions.IndexOf(permission);
-                    if (!string.Equals(permission.Tool, canonical, StringComparison.Ordinal) && idx >= 0)
-                    {
-                        agent.Permissions[idx] = new ToolPermission
-                        {
-                            Tool = canonical,
-                            Scope = permission.Scope,
-                            Decision = inheritedDecision,
-                            IsCustomized = false
-                        };
-                    }
-                    else
-                    {
-                        permission.Decision = inheritedDecision;
-                        permission.IsCustomized = false;
-                    }
-                });
-        }
-
-        var nextPermissions = agent.Permissions.Where(p => !ReferenceEquals(p, permission)).ToList();
-        return UpdateSelectedAgentRulesRemoteOrLocalAsync(
-            agent,
-            agent.GuardAttached,
-            nextPermissions,
-            agent.PathJailPatterns.ToList(),
-            agent.ShellRegexPatterns.ToList(),
-            commitUiChanges: () => agent.Permissions.Remove(permission));
     }
 
     public Task<(bool Ok, string? Error)> AddPathJailPatternAsync(string pattern)
@@ -1182,13 +1538,14 @@ public sealed class MainViewModel : ObservableObject
         var nextPatterns = agent.PathJailPatterns.ToList();
         nextPatterns.Add(trimmed);
 
-        return UpdateSelectedAgentRulesRemoteOrLocalAsync(
+        return UpdateSelectedAgentRulesOptimisticAsync(
             agent,
             agent.GuardAttached,
-            agent.Permissions.ToList(),
+            agent.OverrideBasicRules,
+            BuildNormalizedAgentPermissionsList(agent, SelectedWorkspace, agent.OverrideBasicRules),
             nextPatterns,
             agent.ShellRegexPatterns.ToList(),
-            commitUiChanges: () => agent.PathJailPatterns.Add(trimmed));
+            applyOptimisticUi: () => agent.PathJailPatterns.Add(trimmed));
     }
 
     public Task<(bool Ok, string? Error)> UpdatePathJailPatternAsync(string oldPattern, string newPattern)
@@ -1220,13 +1577,14 @@ public sealed class MainViewModel : ObservableObject
         var nextPatterns = agent.PathJailPatterns.ToList();
         nextPatterns[index] = trimmedNew;
 
-        return UpdateSelectedAgentRulesRemoteOrLocalAsync(
+        return UpdateSelectedAgentRulesOptimisticAsync(
             agent,
             agent.GuardAttached,
-            agent.Permissions.ToList(),
+            agent.OverrideBasicRules,
+            BuildNormalizedAgentPermissionsList(agent, SelectedWorkspace, agent.OverrideBasicRules),
             nextPatterns,
             agent.ShellRegexPatterns.ToList(),
-            commitUiChanges: () =>
+            applyOptimisticUi: () =>
             {
                 int currentIdx = agent.PathJailPatterns.IndexOf(oldPattern);
                 if (currentIdx >= 0)
@@ -1245,13 +1603,14 @@ public sealed class MainViewModel : ObservableObject
         }
 
         var nextPatterns = agent.PathJailPatterns.Where(p => !string.Equals(p, pattern, StringComparison.Ordinal)).ToList();
-        return UpdateSelectedAgentRulesRemoteOrLocalAsync(
+        return UpdateSelectedAgentRulesOptimisticAsync(
             agent,
             agent.GuardAttached,
-            agent.Permissions.ToList(),
+            agent.OverrideBasicRules,
+            BuildNormalizedAgentPermissionsList(agent, SelectedWorkspace, agent.OverrideBasicRules),
             nextPatterns,
             agent.ShellRegexPatterns.ToList(),
-            commitUiChanges: () => agent.PathJailPatterns.Remove(pattern));
+            applyOptimisticUi: () => agent.PathJailPatterns.Remove(pattern));
     }
 
     public Task<(bool Ok, string? Error)> TryAddShellRegexPatternAsync(string pattern)
@@ -1285,13 +1644,14 @@ public sealed class MainViewModel : ObservableObject
         var nextRegexes = agent.ShellRegexPatterns.ToList();
         nextRegexes.Add(trimmed);
 
-        return UpdateSelectedAgentRulesRemoteOrLocalAsync(
+        return UpdateSelectedAgentRulesOptimisticAsync(
             agent,
             agent.GuardAttached,
-            agent.Permissions.ToList(),
+            agent.OverrideBasicRules,
+            BuildNormalizedAgentPermissionsList(agent, SelectedWorkspace, agent.OverrideBasicRules),
             agent.PathJailPatterns.ToList(),
             nextRegexes,
-            commitUiChanges: () =>
+            applyOptimisticUi: () =>
             {
                 if (!agent.ShellRegexPatterns.Contains(trimmed))
                 {
@@ -1332,13 +1692,14 @@ public sealed class MainViewModel : ObservableObject
         var nextRegexes = agent.ShellRegexPatterns.ToList();
         nextRegexes[index] = trimmedNew;
 
-        return UpdateSelectedAgentRulesRemoteOrLocalAsync(
+        return UpdateSelectedAgentRulesOptimisticAsync(
             agent,
             agent.GuardAttached,
-            agent.Permissions.ToList(),
+            agent.OverrideBasicRules,
+            BuildNormalizedAgentPermissionsList(agent, SelectedWorkspace, agent.OverrideBasicRules),
             agent.PathJailPatterns.ToList(),
             nextRegexes,
-            commitUiChanges: () =>
+            applyOptimisticUi: () =>
             {
                 int currentIdx = agent.ShellRegexPatterns.IndexOf(oldPattern);
                 if (currentIdx >= 0)
@@ -1357,13 +1718,14 @@ public sealed class MainViewModel : ObservableObject
         }
 
         var nextRegexes = agent.ShellRegexPatterns.Where(p => !string.Equals(p, pattern, StringComparison.Ordinal)).ToList();
-        return UpdateSelectedAgentRulesRemoteOrLocalAsync(
+        return UpdateSelectedAgentRulesOptimisticAsync(
             agent,
             agent.GuardAttached,
-            agent.Permissions.ToList(),
+            agent.OverrideBasicRules,
+            BuildNormalizedAgentPermissionsList(agent, SelectedWorkspace, agent.OverrideBasicRules),
             agent.PathJailPatterns.ToList(),
             nextRegexes,
-            commitUiChanges: () => agent.ShellRegexPatterns.Remove(pattern));
+            applyOptimisticUi: () => agent.ShellRegexPatterns.Remove(pattern));
     }
 
     public Task<(bool Ok, AgentConfig? CreatedAgent, string? Error)> TryAddAgentToSelectedWorkspaceAsync(string agentName)
@@ -1502,7 +1864,7 @@ public sealed class MainViewModel : ObservableObject
                 ActiveProxies.Remove(proxy);
             }
 
-            SyncProjectCards();
+            RefreshWorkspaceHierarchyMetadata();
             if (SelectedWorkspace is not null &&
                 string.Equals(SelectedWorkspace.Id, workspace.Id, StringComparison.OrdinalIgnoreCase))
             {
@@ -1516,32 +1878,62 @@ public sealed class MainViewModel : ObservableObject
         }, "delete workspace");
     }
 
-    public Task<(bool Ok, string? Error)> TryRegisterFolderAsync(string name, string path, string initialAgentName)
+    public Task<(bool Ok, string? Error)> TryRegisterFolderAsync(
+        string name,
+        string path,
+        string initialAgentName,
+        bool attachGuard = true,
+        bool applySafePreset = true)
     {
         return RunGuardedAsync<(bool Ok, string? Error)>(async () =>
         {
-            var trimmedName = (name ?? string.Empty).Trim();
             var trimmedPath = (path ?? string.Empty).Trim();
-            var trimmedAgent = (initialAgentName ?? string.Empty).Trim();
-
-            if (string.IsNullOrEmpty(trimmedName))
+            if (trimmedPath.Length >= 2 && trimmedPath.StartsWith('"') && trimmedPath.EndsWith('"'))
             {
-                return (false, "Project name is required.");
+                trimmedPath = trimmedPath[1..^1].Trim();
             }
+
+            var trimmedAgent = (initialAgentName ?? string.Empty).Trim();
 
             if (string.IsNullOrEmpty(trimmedPath) || string.Equals(trimmedPath, @"C:\Projects\", StringComparison.OrdinalIgnoreCase))
             {
-                return (false, @"Enter a valid workspace directory path (e.g. C:\Projects\BillingWorker).");
+                return (false, "Folder doesn't exist.");
             }
 
-            var normalizedCandidate = PolicyEngine.NormalizeWindowsPath(trimmedPath);
+            if (File.Exists(trimmedPath))
+            {
+                return (false, "Add a folder, not a file.");
+            }
+
+            if (!Directory.Exists(trimmedPath))
+            {
+                return (false, "Folder doesn't exist.");
+            }
+
+            var canonicalPath = Path.GetFullPath(trimmedPath);
+            if (canonicalPath.Length > 3)
+            {
+                canonicalPath = canonicalPath.TrimEnd('\\', '/');
+            }
+
+            var trimmedName = !string.IsNullOrWhiteSpace(name)
+                ? name.Trim()
+                : Path.GetFileName(canonicalPath.TrimEnd('\\', '/'));
+            if (string.IsNullOrWhiteSpace(trimmedName))
+            {
+                trimmedName = canonicalPath.Length >= 2 && canonicalPath[1] == ':'
+                    ? $"Drive {char.ToUpperInvariant(canonicalPath[0])}"
+                    : canonicalPath;
+            }
+
+            var normalizedCandidate = PolicyEngine.NormalizeWindowsPath(canonicalPath);
             if (Workspaces.Any(w => PolicyEngine.NormalizeWindowsPath(w.Path) == normalizedCandidate))
             {
                 return (false, "This workspace folder is already registered.");
             }
 
             var tempTokenId = $"ws-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
-            var futureToken = await FutureAccessService.RegisterFolderAccessAsync(tempTokenId, trimmedPath).ConfigureAwait(true);
+            var futureToken = await FutureAccessService.RegisterFolderAccessAsync(tempTokenId, canonicalPath).ConfigureAwait(true);
 
             ProjectWorkspace workspace;
             AgentConfig? agent = null;
@@ -1549,7 +1941,13 @@ public sealed class MainViewModel : ObservableObject
             if (_pipeClient is { IsConnected: true })
             {
                 var response = await _pipeClient.RegisterWorkspaceAsync(
-                    new WorkspaceRegisterRequest(trimmedName, trimmedPath, trimmedAgent, futureToken)).ConfigureAwait(true);
+                    new WorkspaceRegisterRequest(
+                        trimmedName,
+                        canonicalPath,
+                        trimmedAgent,
+                        futureToken,
+                        AttachGuard: attachGuard,
+                        ApplySafePreset: applySafePreset)).ConfigureAwait(true);
 
                 if (!response.Ok || response.Workspace is null)
                 {
@@ -1566,30 +1964,30 @@ public sealed class MainViewModel : ObservableObject
                 {
                     Id = tempTokenId,
                     Name = trimmedName,
-                    Path = trimmedPath,
+                    Path = canonicalPath,
                     FutureAccessToken = futureToken,
-                    IsGuardAttached = true,
+                    IsGuardAttached = attachGuard,
                     BasicRules = basicRules
                 };
 
                 if (!string.IsNullOrEmpty(trimmedAgent))
                 {
-                    agent = CreateDefaultAgent(tempTokenId, trimmedName, trimmedPath, trimmedAgent, guardEnabled: true, basicRules);
+                    agent = CreateDefaultAgent(tempTokenId, trimmedName, canonicalPath, trimmedAgent, guardEnabled: attachGuard, basicRules);
                     workspace.Agents.Add(agent);
                 }
             }
 
             workspace = UpsertWorkspaceInCollection(workspace);
+            RefreshWorkspaceHierarchyMetadata();
             agent = agent is not null
                 ? workspace.Agents.FirstOrDefault(a => string.Equals(a.Id, agent.Id, StringComparison.OrdinalIgnoreCase))
                     ?? workspace.Agents.FirstOrDefault()
                 : workspace.Agents.FirstOrDefault();
 
-            SyncProjectCards();
             SaveWorkspaceLocal(workspace);
             SelectWorkspace(workspace, agent);
             return (true, null);
-        }, "register folder");
+        }, "register folder", reportErrorsGlobally: false);
     }
 
     public Task<(bool Ok, string? Error)> KillAgentAsync(ActiveProxy proxy)
@@ -1746,8 +2144,42 @@ public sealed class MainViewModel : ObservableObject
             }
         }
 
+        if (MatchesActivityLogFilter(call, TelemetryFilter, SearchQuery))
+        {
+            FilteredActivityLogRows.Insert(0, new ActivityLogRowItem(call)
+            {
+                IsExpanded = string.Equals(_expandedActivityCallId, call.Id, StringComparison.Ordinal)
+            });
+            if (FilteredActivityLogRows.Count > 200)
+            {
+                FilteredActivityLogRows.RemoveAt(FilteredActivityLogRows.Count - 1);
+            }
+        }
+
+        UpdateLatestActivityLogRowInPlace(call);
+        OnPropertyChanged(nameof(ActivityLogSummaryText));
+        OnPropertyChanged(nameof(HasFilteredActivityLogRows));
+        OnPropertyChanged(nameof(ShowExpandedEmptyActivityState));
+
         SelectedCall = call;
         RaiseDashboardComputedProperties();
+    }
+
+    public void ToggleActivityLogExpanded()
+    {
+        IsActivityLogExpanded = !IsActivityLogExpanded;
+    }
+
+    public void ToggleActivityLogRowExpanded(ActivityLogRowItem? row)
+    {
+        if (row is null)
+        {
+            return;
+        }
+
+        bool willExpand = !string.Equals(_expandedActivityCallId, row.Id, StringComparison.Ordinal);
+        _expandedActivityCallId = willExpand ? row.Id : null;
+        SyncActivityLogExpansionState();
     }
 
     public void RefreshFilteredTelemetry()
@@ -1756,6 +2188,89 @@ public sealed class MainViewModel : ObservableObject
         FilteredTelemetryCalls.Clear();
         foreach (var item in items)
             FilteredTelemetryCalls.Add(item);
+
+        var rowCalls = AllTelemetryCalls
+            .Where(c => MatchesActivityLogFilter(c, TelemetryFilter, SearchQuery))
+            .Take(200)
+            .ToList();
+        SyncFilteredActivityLogRows(rowCalls);
+        UpdateLatestActivityLogRowInPlace(AllTelemetryCalls.FirstOrDefault());
+        OnPropertyChanged(nameof(ActivityLogSummaryText));
+    }
+
+    private static bool MatchesActivityLogFilter(TelemetryCall call, TelemetryFilter filter, string query)
+    {
+        bool matchesDecision = filter switch
+        {
+            TelemetryFilter.Allowed => call.Decision is TelemetryDecision.Allowed or TelemetryDecision.Approved,
+            TelemetryFilter.Approved => call.Decision == TelemetryDecision.Approved,
+            TelemetryFilter.Blocked => call.Decision == TelemetryDecision.Blocked,
+            _ => true
+        };
+
+        if (!matchesDecision)
+        {
+            return false;
+        }
+
+        var q = (query ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(q))
+        {
+            return true;
+        }
+
+        return call.Tool.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+               call.Arguments.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+               call.AgentName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+               call.TriggeredRule.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+               call.ProjectName.Contains(q, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void SyncFilteredActivityLogRows(IReadOnlyList<TelemetryCall> calls)
+    {
+        FilteredActivityLogRows.Clear();
+        foreach (var call in calls)
+        {
+            FilteredActivityLogRows.Add(new ActivityLogRowItem(call)
+            {
+                IsExpanded = string.Equals(_expandedActivityCallId, call.Id, StringComparison.Ordinal)
+            });
+        }
+
+        OnPropertyChanged(nameof(HasFilteredActivityLogRows));
+        OnPropertyChanged(nameof(ShowExpandedEmptyActivityState));
+    }
+
+    private void UpdateLatestActivityLogRowInPlace(TelemetryCall? latest)
+    {
+        if (latest is null)
+        {
+            LatestActivityLogRow = null;
+            return;
+        }
+
+        bool isExpanded = string.Equals(_expandedActivityCallId, latest.Id, StringComparison.Ordinal);
+        if (LatestActivityLogRow is null)
+        {
+            LatestActivityLogRow = new ActivityLogRowItem(latest) { IsExpanded = isExpanded };
+        }
+        else
+        {
+            LatestActivityLogRow.UpdateFrom(latest, isExpanded);
+        }
+    }
+
+    private void SyncActivityLogExpansionState()
+    {
+        if (LatestActivityLogRow is not null)
+        {
+            LatestActivityLogRow.IsExpanded = string.Equals(_expandedActivityCallId, LatestActivityLogRow.Id, StringComparison.Ordinal);
+        }
+
+        foreach (var item in FilteredActivityLogRows)
+        {
+            item.IsExpanded = string.Equals(_expandedActivityCallId, item.Id, StringComparison.Ordinal);
+        }
     }
 
     private async Task SetUserPipeEnabledAsync(bool enabled)
@@ -1982,16 +2497,164 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private void OnToastCliApprovalDecisionSubmitted(string requestId, bool allow)
+    private void OnToastCliApprovalDecisionSubmitted(string requestId, bool allow, string? reason)
     {
         _ = Task.Run(async () =>
         {
-            var (ok, err) = await DecideCliApprovalAsync(requestId, allow).ConfigureAwait(false);
+            var (ok, err) = await ResolveCliApprovalFromNotificationAsync(
+                requestId,
+                allow ? "Allow" : "Block",
+                string.IsNullOrWhiteSpace(reason) ? "user_choice" : reason).ConfigureAwait(false);
             if (!ok && !string.IsNullOrWhiteSpace(err))
             {
                 PostToUi(() => ReportNonFatalError(err));
             }
         });
+    }
+
+    public async Task<(bool Ok, string? Error)> ResolveCliApprovalFromNotificationAsync(
+        string requestId,
+        string decision,
+        string reason = "user_choice",
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(requestId))
+        {
+            return (false, "Approval RequestId is required.");
+        }
+
+        bool allow = decision.Equals("Allow", StringComparison.OrdinalIgnoreCase) ||
+                     decision.Equals("allow_cli", StringComparison.OrdinalIgnoreCase) ||
+                     decision.Equals("Yes", StringComparison.OrdinalIgnoreCase);
+
+        if (_pipeClient is null)
+        {
+            return (false, "Daemon Named Pipe client is unavailable.");
+        }
+
+        if (!_pipeClient.IsConnected)
+        {
+            try
+            {
+                await _pipeClient.ReconnectAsync(ct: ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                AegisClientLogger.Warn("MainViewModel", $"Reconnect attempt before CLI decision failed for '{requestId}'.", ex);
+            }
+        }
+
+        (bool Ok, string? Error) result;
+        try
+        {
+            result = await DecideCliApprovalAsync(requestId, allow, ct, reason).ConfigureAwait(false);
+        }
+        catch
+        {
+            result = (false, "Failed contacting daemon.");
+        }
+
+        if (!result.Ok && !_pipeClient.IsConnected)
+        {
+            try
+            {
+                await _pipeClient.ReconnectAsync(ct: ct).ConfigureAwait(false);
+                if (_pipeClient.IsConnected)
+                {
+                    result = await DecideCliApprovalAsync(requestId, allow, ct, reason).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        if (result.Ok)
+        {
+            PostToUi(() =>
+            {
+                int targetPid = PendingCliApprovals
+                    .FirstOrDefault(p => string.Equals(p.RequestId, requestId, StringComparison.Ordinal))?.Pid ?? 0;
+                RemovePendingCliApprovalById(requestId);
+                if (!allow && targetPid > 4)
+                {
+                    ApplyAgentExited(new AgentExitedEvent(targetPid, string.Empty, DateTimeOffset.UtcNow));
+                }
+                else
+                {
+                    RaiseLiveAgentsProperties();
+                }
+            });
+
+            _ = RefreshAfterNotificationOrRestoreAsync();
+        }
+
+        return result;
+    }
+
+    public Task RefreshAfterTrayRestoreAsync() =>
+        RefreshAfterNotificationOrRestoreAsync();
+
+    private async Task RefreshAfterNotificationOrRestoreAsync()
+    {
+        if (_pipeClient is not { IsConnected: true })
+        {
+            return;
+        }
+
+        try
+        {
+            await Task.WhenAll(
+                RefreshCliExecutionModeAsync(),
+                RefreshDetectedAgentsAsync(forceScan: true),
+                RefreshTelemetryAndKpisAsync()).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            AegisClientLogger.Info("MainViewModel", $"Skipped partial reconciliation refresh: {ex.Message}");
+        }
+    }
+
+    private async Task RefreshTelemetryAndKpisAsync(CancellationToken ct = default)
+    {
+        if (_pipeClient is not { IsConnected: true })
+        {
+            return;
+        }
+
+        try
+        {
+            var response = await _pipeClient
+                .QueryTelemetryAsync(new TelemetryQueryRequest(TelemetryFilter.All, null, 200), ct)
+                .ConfigureAwait(false);
+
+            PostToUi(() =>
+            {
+                AllTelemetryCalls.Clear();
+                RecentEvents.Clear();
+                foreach (var dto in response.Calls)
+                {
+                    var call = FromDto(dto);
+                    AllTelemetryCalls.Add(call);
+                    if (RecentEvents.Count < 50)
+                    {
+                        RecentEvents.Add(call);
+                    }
+                }
+
+                _allowed24hBase = response.Kpis24h.Allowed24h;
+                _blocked24hBase = response.Kpis24h.Blocked24h;
+                _sessionAllowedDelta = 0;
+                _sessionBlockedDelta = 0;
+
+                RefreshFilteredTelemetry();
+                RaiseDashboardComputedProperties();
+            });
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or InvalidDataException)
+        {
+            AegisClientLogger.Info("MainViewModel", $"Skipped telemetry/KPI refresh: {ex.Message}");
+        }
     }
 
     public async Task<(bool Ok, string? Error)> SetCliExecutionModeAsync(CliExecutionMode mode, CancellationToken ct = default)
@@ -2014,7 +2677,11 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public async Task<(bool Ok, string? Error)> DecideCliApprovalAsync(string requestId, bool allow, CancellationToken ct = default)
+    public async Task<(bool Ok, string? Error)> DecideCliApprovalAsync(
+        string requestId,
+        bool allow,
+        CancellationToken ct = default,
+        string? reason = null)
     {
         if (string.IsNullOrWhiteSpace(requestId))
         {
@@ -2028,7 +2695,13 @@ public sealed class MainViewModel : ObservableObject
 
         try
         {
-            var ack = await _pipeClient.DecideCliApprovalAsync(new CliApprovalDecisionRequest(requestId, allow), ct).ConfigureAwait(false);
+            var ack = await _pipeClient.DecideCliApprovalAsync(
+                new CliApprovalDecisionRequest(
+                    RequestId: requestId,
+                    Allow: allow,
+                    Reason: reason,
+                    Decision: allow ? "Allow" : "Block"),
+                ct).ConfigureAwait(false);
             if (ack.Ok)
             {
                 _notificationService?.RemoveCliApprovalNotification(requestId);
@@ -2176,7 +2849,7 @@ public sealed class MainViewModel : ObservableObject
 
             var ws = FromDto(resp.Workspace);
             var existing = UpsertWorkspaceInCollection(ws);
-            SyncProjectCards();
+            RefreshWorkspaceHierarchyMetadata();
 
             // Optimistically update the live row in place on UI thread before the next delta tick.
             agentItem.WorkingDirectory = existing.Path;
@@ -2210,6 +2883,7 @@ public sealed class MainViewModel : ObservableObject
             var ws = FromDto(wsDto);
             UpsertWorkspaceInCollection(ws);
         }
+        WorkspacePathHierarchy.ApplyHierarchyMetadata(Workspaces);
 
         if (previousWorkspaceId is not null)
         {
@@ -2437,6 +3111,7 @@ public sealed class MainViewModel : ObservableObject
         RaiseAgentFilterProperties();
         OnPropertyChanged(nameof(LiveAgentCount));
         OnPropertyChanged(nameof(LiveAgentsHeading));
+        OnPropertyChanged(nameof(RunningAgentsHeaderText));
         RaiseDashboardComputedProperties();
     }
 
@@ -2446,6 +3121,10 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(AgentFilterIdeLabel));
         OnPropertyChanged(nameof(AgentFilterAppLabel));
         OnPropertyChanged(nameof(AgentFilterCliLabel));
+        OnPropertyChanged(nameof(CompactFilterAllLabel));
+        OnPropertyChanged(nameof(CompactFilterIdeLabel));
+        OnPropertyChanged(nameof(CompactFilterAppLabel));
+        OnPropertyChanged(nameof(CompactFilterCliLabel));
         OnPropertyChanged(nameof(HasFilteredDetectedAgents));
         OnPropertyChanged(nameof(ShowNoMatchingFilteredAgentsEmptyState));
     }
@@ -2577,6 +3256,11 @@ public sealed class MainViewModel : ObservableObject
 
     private void ApplyProjectRulesUpdated(WorkspaceDto dto)
     {
+        if (GetWorkspaceInFlightCount(dto.Id) > 0)
+        {
+            return;
+        }
+
         var updatedWs = FromDto(dto);
         var normalizedIncomingPath = PolicyEngine.NormalizeWindowsPath(updatedWs.Path);
         bool hadExisting = Workspaces.Any(w =>
@@ -2585,6 +3269,7 @@ public sealed class MainViewModel : ObservableObject
              string.Equals(PolicyEngine.NormalizeWindowsPath(w.Path), normalizedIncomingPath, StringComparison.Ordinal)));
 
         var targetWs = UpsertWorkspaceInCollection(updatedWs);
+        WorkspacePathHierarchy.ApplyHierarchyMetadata(Workspaces);
         if (hadExisting && SelectedWorkspace is not null &&
             string.Equals(SelectedWorkspace.Id, targetWs.Id, StringComparison.OrdinalIgnoreCase))
         {
@@ -2596,10 +3281,13 @@ public sealed class MainViewModel : ObservableObject
             var liveMatch = rematch is not null ? ResolveMatchingLiveAgent(targetWs, rematch) : null;
             SelectedRunningAgent = liveMatch;
             SelectedAgent = liveMatch is not null ? rematch : null;
-            OnPropertyChanged(nameof(SelectedWorkspaceGuardAttached));
-            OnPropertyChanged(nameof(SelectedWorkspaceGuardDetached));
-            OnPropertyChanged(nameof(SelectedWorkspaceGuardLabel));
+            SyncSelectedAgentRuleGroups();
+            RaiseSelectedWorkspaceGuardProperties();
             RaiseProjectNavigationProperties();
+        }
+        else if (SelectedWorkspace is not null)
+        {
+            RaiseSelectedWorkspaceGuardProperties();
         }
 
         SyncProjectCards();
@@ -2609,15 +3297,20 @@ public sealed class MainViewModel : ObservableObject
 
     private AgentItemViewModel? ResolveMatchingLiveAgent(ProjectWorkspace workspace, AgentConfig agent)
     {
-        var normWs = PolicyEngine.NormalizeWindowsPath(workspace.Path);
         return DetectedAgents.FirstOrDefault(live =>
-            (string.Equals(live.MatchedWorkspaceId, workspace.Id, StringComparison.OrdinalIgnoreCase) ||
-             (!string.IsNullOrWhiteSpace(live.WorkingDirectory) &&
-              PolicyEngine.NormalizeWindowsPath(live.WorkingDirectory) is var normDir &&
-              (string.Equals(normDir, normWs, StringComparison.Ordinal) ||
-               normDir.StartsWith($"{normWs}\\", StringComparison.Ordinal)))) &&
-            (string.Equals(live.MatchedAgentId, agent.Id, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(live.Name, agent.Name, StringComparison.OrdinalIgnoreCase)));
+        {
+            bool workspaceMatches = !string.IsNullOrWhiteSpace(live.MatchedWorkspaceId)
+                ? string.Equals(live.MatchedWorkspaceId, workspace.Id, StringComparison.OrdinalIgnoreCase)
+                : (!string.IsNullOrWhiteSpace(live.WorkingDirectory) &&
+                   string.Equals(
+                       WorkspacePathHierarchy.ResolveMostSpecificWorkspace(Workspaces, live.WorkingDirectory)?.Id,
+                       workspace.Id,
+                       StringComparison.OrdinalIgnoreCase));
+
+            return workspaceMatches &&
+                   (string.Equals(live.MatchedAgentId, agent.Id, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(live.Name, agent.Name, StringComparison.OrdinalIgnoreCase));
+        });
     }
 
     private bool IsAgentCurrentlyRunningInWorkspace(ProjectWorkspace workspace, AgentConfig agent) =>
@@ -2625,13 +3318,14 @@ public sealed class MainViewModel : ObservableObject
 
     private int CountLiveAgentsInWorkspace(ProjectWorkspace workspace)
     {
-        var normWs = PolicyEngine.NormalizeWindowsPath(workspace.Path);
         return DetectedAgents.Count(live =>
-            string.Equals(live.MatchedWorkspaceId, workspace.Id, StringComparison.OrdinalIgnoreCase) ||
-            (!string.IsNullOrWhiteSpace(live.WorkingDirectory) &&
-             PolicyEngine.NormalizeWindowsPath(live.WorkingDirectory) is var normDir &&
-             (string.Equals(normDir, normWs, StringComparison.Ordinal) ||
-              normDir.StartsWith($"{normWs}\\", StringComparison.Ordinal))));
+            !string.IsNullOrWhiteSpace(live.MatchedWorkspaceId)
+                ? string.Equals(live.MatchedWorkspaceId, workspace.Id, StringComparison.OrdinalIgnoreCase)
+                : (!string.IsNullOrWhiteSpace(live.WorkingDirectory) &&
+                   string.Equals(
+                       WorkspacePathHierarchy.ResolveMostSpecificWorkspace(Workspaces, live.WorkingDirectory)?.Id,
+                       workspace.Id,
+                       StringComparison.OrdinalIgnoreCase)));
     }
 
     private void SyncProjectCards()
@@ -2677,6 +3371,8 @@ public sealed class MainViewModel : ObservableObject
                 existing.Name = ws.Name;
                 existing.Path = ws.Path;
                 existing.IsGuardAttached = ws.IsGuardAttached;
+                existing.EffectiveGuardAttached = ws.EffectiveGuardAttached;
+                existing.GuardingParentBadgeText = ws.GuardingParentBadgeText;
                 existing.LiveAgentCount = liveCount;
 
                 if (currentIdx != targetIdx)
@@ -2695,6 +3391,8 @@ public sealed class MainViewModel : ObservableObject
                     Name = ws.Name,
                     Path = ws.Path,
                     IsGuardAttached = ws.IsGuardAttached,
+                    EffectiveGuardAttached = ws.EffectiveGuardAttached,
+                    GuardingParentBadgeText = ws.GuardingParentBadgeText,
                     LiveAgentCount = liveCount
                 });
             }
@@ -2703,16 +3401,273 @@ public sealed class MainViewModel : ObservableObject
 
     private void SyncSelectedWorkspaceBasicRules(ProjectWorkspace? workspace)
     {
-        SelectedWorkspaceBasicRules.Clear();
         if (workspace is null)
         {
+            SelectedWorkspaceBasicRules.Clear();
             return;
         }
 
-        foreach (var rule in ToolActionMapper.NormalizeBasicRules(workspace.BasicRules))
+        var normalized = ToolActionMapper.NormalizeBasicRules(workspace.BasicRules);
+        UpdateBasicRulesCollectionInPlace(SelectedWorkspaceBasicRules, normalized);
+    }
+
+    private void SyncSelectedAgentRuleGroups()
+    {
+        var agent = SelectedAgent;
+        var workspace = SelectedWorkspace;
+        if (agent is null)
         {
-            SelectedWorkspaceBasicRules.Add(rule);
+            SelectedAgentEffectiveBasicRules.Clear();
+            SelectedAgentFileMutationRules.Clear();
+            SelectedAgentSecretsDataRules.Clear();
+            SelectedAgentExecutionNetworkRules.Clear();
         }
+        else
+        {
+            var normalizedBasic = ToolActionMapper.NormalizeBasicRules(
+                agent.OverrideBasicRules
+                    ? agent.Permissions.Where(p => ToolActionMapper.IsBasicRuleTool(p.Tool))
+                    : workspace?.BasicRules);
+            foreach (var b in normalizedBasic)
+            {
+                b.IsCustomized = agent.OverrideBasicRules;
+            }
+            UpdatePermissionsCollectionInPlace(SelectedAgentEffectiveBasicRules, normalizedBasic);
+
+            var normalizedCommands = ToolActionMapper.NormalizeAgentCommandRules(agent.Permissions);
+            UpdatePermissionsCollectionInPlace(
+                SelectedAgentFileMutationRules,
+                normalizedCommands.Where(p => ToolActionMapper.GetAgentCommandGroup(p.Tool) == "File Mutations").ToList());
+            UpdatePermissionsCollectionInPlace(
+                SelectedAgentSecretsDataRules,
+                normalizedCommands.Where(p => ToolActionMapper.GetAgentCommandGroup(p.Tool) == "Secrets & Data").ToList());
+            UpdatePermissionsCollectionInPlace(
+                SelectedAgentExecutionNetworkRules,
+                normalizedCommands.Where(p => ToolActionMapper.GetAgentCommandGroup(p.Tool) == "Execution & Network").ToList());
+        }
+
+        OnPropertyChanged(nameof(SelectedAgentOverrideBasicRules));
+        OnPropertyChanged(nameof(SelectedAgentInheritanceSummaryText));
+        OnPropertyChanged(nameof(SelectedAgentHeaderSubtitle));
+        OnPropertyChanged(nameof(IsSafePresetActiveForSelectedAgent));
+        OnPropertyChanged(nameof(SafePresetButtonLabel));
+    }
+
+    private static void UpdatePermissionsCollectionInPlace(
+        ObservableCollection<ToolPermission> target,
+        IReadOnlyList<ToolPermission> desired) =>
+        UpdateBasicRulesCollectionInPlace(target, desired);
+
+    private static List<ToolPermission> BuildNormalizedAgentPermissionsList(
+        AgentConfig agent,
+        ProjectWorkspace? workspace,
+        bool overrideBasicRules)
+    {
+        var list = new List<ToolPermission>(ToolActionMapper.BasicRuleTools.Count + ToolActionMapper.AgentCommandPresets.Count);
+        var projectBasic = ToolActionMapper.NormalizeBasicRules(workspace?.BasicRules);
+        if (overrideBasicRules && agent.OverrideBasicRules)
+        {
+            var agentBasicByTool = agent.Permissions
+                .Where(p => ToolActionMapper.IsBasicRuleTool(p.Tool))
+                .ToDictionary(
+                    p => ToolActionMapper.NormalizeTool(p.Tool),
+                    p => ToolActionMapper.NormalizeBinaryDecision(p.Decision),
+                    StringComparer.OrdinalIgnoreCase);
+
+            foreach (var basic in projectBasic)
+            {
+                list.Add(new ToolPermission
+                {
+                    Tool = basic.Tool,
+                    Scope = basic.Scope,
+                    Decision = agentBasicByTool.TryGetValue(basic.Tool, out var dec) ? dec : basic.Decision,
+                    IsCustomized = true
+                });
+            }
+        }
+        else
+        {
+            foreach (var basic in projectBasic)
+            {
+                list.Add(new ToolPermission
+                {
+                    Tool = basic.Tool,
+                    Scope = basic.Scope,
+                    Decision = basic.Decision,
+                    IsCustomized = overrideBasicRules
+                });
+            }
+        }
+
+        foreach (var cmd in ToolActionMapper.NormalizeAgentCommandRules(agent.Permissions))
+        {
+            list.Add(cmd);
+        }
+
+        return list;
+    }
+
+    private static AgentConfig CloneAgentConfig(AgentConfig source)
+    {
+        var copy = new AgentConfig
+        {
+            Id = source.Id,
+            Name = source.Name,
+            ShortName = source.ShortName,
+            ProjectId = source.ProjectId,
+            ProjectName = source.ProjectName,
+            WorkspacePath = source.WorkspacePath,
+            GuardAttached = source.GuardAttached,
+            Connected = source.Connected,
+            OverrideBasicRules = source.OverrideBasicRules
+        };
+        foreach (var p in source.Permissions)
+        {
+            copy.Permissions.Add(new ToolPermission
+            {
+                Tool = p.Tool,
+                Scope = p.Scope,
+                Decision = p.Decision,
+                IsCustomized = p.IsCustomized
+            });
+        }
+        foreach (var j in source.PathJailPatterns)
+        {
+            copy.PathJailPatterns.Add(j);
+        }
+        foreach (var r in source.ShellRegexPatterns)
+        {
+            copy.ShellRegexPatterns.Add(r);
+        }
+        return copy;
+    }
+
+    private static void RestoreAgentSnapshotInPlace(AgentConfig target, AgentConfig snapshot)
+    {
+        target.GuardAttached = snapshot.GuardAttached;
+        target.OverrideBasicRules = snapshot.OverrideBasicRules;
+        UpdatePermissionsCollectionInPlace(target.Permissions, snapshot.Permissions);
+
+        target.PathJailPatterns.Clear();
+        foreach (var j in snapshot.PathJailPatterns)
+        {
+            target.PathJailPatterns.Add(j);
+        }
+
+        target.ShellRegexPatterns.Clear();
+        foreach (var r in snapshot.ShellRegexPatterns)
+        {
+            target.ShellRegexPatterns.Add(r);
+        }
+    }
+
+    private static void UpdateBasicRulesCollectionInPlace(
+        ObservableCollection<ToolPermission> target,
+        IReadOnlyList<ToolPermission> desired)
+    {
+        if (target.Count == desired.Count)
+        {
+            bool sameTools = true;
+            for (int i = 0; i < desired.Count; i++)
+            {
+                if (!string.Equals(target[i].Tool, desired[i].Tool, StringComparison.OrdinalIgnoreCase))
+                {
+                    sameTools = false;
+                    break;
+                }
+            }
+
+            if (sameTools)
+            {
+                for (int i = 0; i < desired.Count; i++)
+                {
+                    target[i].Scope = desired[i].Scope;
+                    target[i].Decision = desired[i].Decision;
+                    target[i].IsCustomized = desired[i].IsCustomized;
+                }
+                return;
+            }
+        }
+
+        target.Clear();
+        foreach (var rule in desired)
+        {
+            target.Add(new ToolPermission
+            {
+                Tool = rule.Tool,
+                Scope = rule.Scope,
+                Decision = rule.Decision,
+                IsCustomized = rule.IsCustomized
+            });
+        }
+    }
+
+    private long NextWorkspaceOptimisticSeq(string workspaceId)
+    {
+        long next = (_workspaceOptimisticSeq.TryGetValue(workspaceId, out var current) ? current : 0) + 1;
+        _workspaceOptimisticSeq[workspaceId] = next;
+        return next;
+    }
+
+    private bool IsLatestWorkspaceSeq(string workspaceId, long seq) =>
+        !_workspaceOptimisticSeq.TryGetValue(workspaceId, out var current) || seq == current;
+
+    private int GetWorkspaceInFlightCount(string? workspaceId)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceId))
+        {
+            return 0;
+        }
+
+        return _workspaceInFlightCount.TryGetValue(workspaceId, out var count) ? count : 0;
+    }
+
+    private async Task<(bool Ok, string? Error)> EnqueueWorkspaceMutationAsync(
+        string workspaceId,
+        Func<Task<(bool Ok, string? Error)>> operation,
+        string operationName)
+    {
+        _workspaceInFlightCount[workspaceId] = GetWorkspaceInFlightCount(workspaceId) + 1;
+        Task prior = _workspaceSyncQueue.TryGetValue(workspaceId, out var existing) ? existing : Task.CompletedTask;
+
+        async Task<(bool Ok, string? Error)> RunChainedAsync()
+        {
+            try
+            {
+                await prior.ConfigureAwait(true);
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                return await operation().ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                AegisClientLogger.Error("MainViewModel", $"Failed to {operationName}.", ex);
+                var err = $"Unable to {operationName}: {ex.Message}";
+                ReportNonFatalError(err);
+                return (false, err);
+            }
+            finally
+            {
+                int remaining = GetWorkspaceInFlightCount(workspaceId) - 1;
+                if (remaining <= 0)
+                {
+                    _workspaceInFlightCount.Remove(workspaceId);
+                }
+                else
+                {
+                    _workspaceInFlightCount[workspaceId] = remaining;
+                }
+            }
+        }
+
+        var nextTask = RunChainedAsync();
+        _workspaceSyncQueue[workspaceId] = nextTask;
+        return await nextTask.ConfigureAwait(true);
     }
 
     private static string MapSourceTypeLabel(AgentSourceType sourceType) => sourceType switch
@@ -2903,10 +3858,14 @@ public sealed class MainViewModel : ObservableObject
                     _sessionBlockedDelta = 0;
 
                     FilteredTelemetryCalls.Clear();
+                    var queriedRows = new List<TelemetryCall>(resp.Calls.Count);
                     foreach (var dto in resp.Calls)
                     {
-                        FilteredTelemetryCalls.Add(FromDto(dto));
+                        var call = FromDto(dto);
+                        FilteredTelemetryCalls.Add(call);
+                        queriedRows.Add(call);
                     }
+                    SyncFilteredActivityLogRows(queriedRows);
 
                     RaiseDashboardComputedProperties();
                 });
@@ -2921,39 +3880,66 @@ public sealed class MainViewModel : ObservableObject
         });
     }
 
-    private Task<(bool Ok, string? Error)> UpdateSelectedAgentRulesRemoteOrLocalAsync(
+    private async Task<(bool Ok, string? Error)> UpdateSelectedAgentRulesOptimisticAsync(
         AgentConfig agent,
         bool guardAttached,
+        bool overrideBasicRules,
         List<ToolPermission> nextPermissions,
         List<string> nextPathPatterns,
         List<string> nextRegexPatterns,
-        Action commitUiChanges)
+        Action applyOptimisticUi)
     {
-        return RunGuardedAsync<(bool Ok, string? Error)>(async () =>
-        {
-            if (_pipeClient is { IsConnected: true })
-            {
-                var req = new AgentUpdateRulesRequest(
-                    AgentId: agent.Id,
-                    GuardAttached: guardAttached,
-                    Permissions: nextPermissions.Select(p => p.ToDto()).ToList(),
-                    PathJailPatterns: nextPathPatterns,
-                    ShellRegexPatterns: nextRegexPatterns);
+        var workspace = SelectedWorkspace ?? Workspaces.FirstOrDefault(w => string.Equals(w.Id, agent.ProjectId, StringComparison.OrdinalIgnoreCase));
+        var wsId = workspace?.Id ?? agent.ProjectId;
+        var prevSnapshot = CloneAgentConfig(agent);
+        long seq = NextWorkspaceOptimisticSeq(wsId);
 
-                var ack = await _pipeClient.UpdateAgentRulesAsync(req).ConfigureAwait(true);
-                if (!ack.Ok)
+        // Apply optimistic UI update cleanly on DispatcherQueue (< 1 ms lag, 0% flicker).
+        applyOptimisticUi();
+        SyncSelectedAgentRuleGroups();
+        RaiseDashboardComputedProperties();
+
+        if (_pipeClient is not { IsConnected: true })
+        {
+            SaveWorkspaceLocal(workspace);
+            ClearError();
+            return (true, null);
+        }
+
+        return await EnqueueWorkspaceMutationAsync(wsId, async () =>
+        {
+            var req = new AgentUpdateRulesRequest(
+                AgentId: agent.Id,
+                GuardAttached: guardAttached,
+                Permissions: nextPermissions.Select(p => p.ToDto()).ToList(),
+                PathJailPatterns: nextPathPatterns,
+                ShellRegexPatterns: nextRegexPatterns,
+                OverrideBasicRules: overrideBasicRules);
+
+            var ack = await _pipeClient.UpdateAgentRulesAsync(req).ConfigureAwait(true);
+            if (!ack.Ok)
+            {
+                var err = ack.Message ?? "Daemon rejected rule update.";
+                if (IsLatestWorkspaceSeq(wsId, seq))
                 {
-                    return (false, ack.Message ?? "Daemon rejected rule update.");
+                    RestoreAgentSnapshotInPlace(agent, prevSnapshot);
+                    SyncSelectedAgentRuleGroups();
+                    RaiseDashboardComputedProperties();
                 }
+
+                ReportNonFatalError(err);
+                return (false, err);
             }
 
-            commitUiChanges();
-            SaveWorkspaceLocal(SelectedWorkspace ?? Workspaces.FirstOrDefault(w => w.Id == agent.ProjectId));
+            ClearError();
             return (true, null);
-        }, "update guardrail rules");
+        }, "update guardrail rules").ConfigureAwait(true);
     }
 
-    private async Task<TResult> RunGuardedAsync<TResult>(Func<Task<TResult>> action, string operationName)
+    private async Task<TResult> RunGuardedAsync<TResult>(
+        Func<Task<TResult>> action,
+        string operationName,
+        bool reportErrorsGlobally = true)
     {
         Interlocked.Increment(ref _inFlightMutationCount);
         IsBusy = true;
@@ -2964,11 +3950,17 @@ public sealed class MainViewModel : ObservableObject
 
             if (result is ValueTuple<bool, string?> simple && !simple.Item1 && !string.IsNullOrWhiteSpace(simple.Item2))
             {
-                ReportNonFatalError(simple.Item2);
+                if (reportErrorsGlobally)
+                {
+                    ReportNonFatalError(simple.Item2);
+                }
             }
             else if (result is ValueTuple<bool, AgentConfig?, string?> agentTuple && !agentTuple.Item1 && !string.IsNullOrWhiteSpace(agentTuple.Item3))
             {
-                ReportNonFatalError(agentTuple.Item3);
+                if (reportErrorsGlobally)
+                {
+                    ReportNonFatalError(agentTuple.Item3);
+                }
             }
             else
             {
@@ -2981,7 +3973,10 @@ public sealed class MainViewModel : ObservableObject
         {
             AegisClientLogger.Error("MainViewModel", $"Failed to {operationName}.", ex);
             var err = $"Unable to {operationName}: {ex.Message}";
-            ReportNonFatalError(err);
+            if (reportErrorsGlobally)
+            {
+                ReportNonFatalError(err);
+            }
 
             if (typeof(TResult) == typeof((bool, string?)))
             {
@@ -3113,16 +4108,51 @@ public sealed class MainViewModel : ObservableObject
     {
         target.IsGuardAttached = source.IsGuardAttached;
         target.FutureAccessToken = source.FutureAccessToken;
-        target.BasicRules.Clear();
-        foreach (var basic in ToolActionMapper.NormalizeBasicRules(source.BasicRules))
+        target.SetHierarchyState(
+            source.GuardingAncestors,
+            source.GuardingParentId,
+            source.GuardingParentName,
+            source.HasRegisteredParent,
+            source.HasRegisteredChildren);
+        UpdateBasicRulesCollectionInPlace(target.BasicRules, ToolActionMapper.NormalizeBasicRules(source.BasicRules));
+
+        var sourceById = source.Agents.ToDictionary(a => a.Id, StringComparer.OrdinalIgnoreCase);
+        for (int i = target.Agents.Count - 1; i >= 0; i--)
         {
-            target.BasicRules.Add(basic);
+            if (!sourceById.ContainsKey(target.Agents[i].Id))
+            {
+                target.Agents.RemoveAt(i);
+            }
         }
 
-        target.Agents.Clear();
-        foreach (var agent in source.Agents)
+        for (int idx = 0; idx < source.Agents.Count; idx++)
         {
-            target.Agents.Add(agent);
+            var incomingAgent = source.Agents[idx];
+            var existingAgent = target.Agents.FirstOrDefault(a =>
+                string.Equals(a.Id, incomingAgent.Id, StringComparison.OrdinalIgnoreCase));
+            if (existingAgent is not null)
+            {
+                existingAgent.GuardAttached = incomingAgent.GuardAttached;
+                existingAgent.Connected = incomingAgent.Connected;
+                existingAgent.OverrideBasicRules = incomingAgent.OverrideBasicRules;
+                UpdatePermissionsCollectionInPlace(existingAgent.Permissions, incomingAgent.Permissions);
+
+                existingAgent.PathJailPatterns.Clear();
+                foreach (var pattern in incomingAgent.PathJailPatterns)
+                {
+                    existingAgent.PathJailPatterns.Add(pattern);
+                }
+
+                existingAgent.ShellRegexPatterns.Clear();
+                foreach (var regex in incomingAgent.ShellRegexPatterns)
+                {
+                    existingAgent.ShellRegexPatterns.Add(regex);
+                }
+            }
+            else
+            {
+                target.Agents.Insert(Math.Clamp(idx, 0, target.Agents.Count), incomingAgent);
+            }
         }
     }
 
@@ -3152,6 +4182,11 @@ public sealed class MainViewModel : ObservableObject
             });
         }
 
+        foreach (var cmd in ToolActionMapper.CreateDefaultAgentCommandRules())
+        {
+            permissions.Add(cmd);
+        }
+
         return new AgentConfig
         {
             Id = agentId,
@@ -3162,6 +4197,7 @@ public sealed class MainViewModel : ObservableObject
             WorkspacePath = workspacePath,
             GuardAttached = guardEnabled,
             Connected = false,
+            OverrideBasicRules = false,
             Permissions = permissions,
             PathJailPatterns = [$"{workspacePath.TrimEnd('\\')}\\**"],
             ShellRegexPatterns = [@"(^|[;&|`(\s])(rm\s+-rf|del\s+/s|curl.*\|\s*sh|iwr.*\|\s*iex)"]
@@ -3187,15 +4223,24 @@ public sealed class MainViewModel : ObservableObject
                 })))
         };
 
+        ws.SetHierarchyState(
+            guardingAncestors: dto.GuardingAncestors?
+                .Select(a => new WorkspaceAncestorRef(a.Id, a.Name, a.Path))
+                .ToList() ?? [],
+            guardingParentId: dto.GuardingParentId,
+            guardingParentName: dto.GuardingParentName,
+            hasRegisteredParent: dto.HasRegisteredParent,
+            hasRegisteredChildren: dto.HasRegisteredChildren);
+
         foreach (var agentDto in dto.Agents)
         {
-            ws.Agents.Add(FromDto(agentDto));
+            ws.Agents.Add(FromDto(agentDto, ws.BasicRules));
         }
 
         return ws;
     }
 
-    private static AgentConfig FromDto(AgentConfigDto dto)
+    private static AgentConfig FromDto(AgentConfigDto dto, IEnumerable<ToolPermission>? projectBasicRules = null)
     {
         var agent = new AgentConfig
         {
@@ -3206,18 +4251,30 @@ public sealed class MainViewModel : ObservableObject
             ProjectName = dto.ProjectName,
             WorkspacePath = dto.WorkspacePath,
             GuardAttached = dto.GuardAttached,
-            Connected = dto.Connected
+            Connected = dto.Connected,
+            OverrideBasicRules = dto.OverrideBasicRules || dto.Permissions.Any(p => ToolActionMapper.IsBasicRuleTool(p.Tool) && p.IsCustomized)
         };
 
-        foreach (var perm in dto.Permissions)
+        var dtoPermsNormalized = dto.Permissions.Select(p => new ToolPermission
         {
-            agent.Permissions.Add(new ToolPermission
-            {
-                Tool = perm.Tool,
-                Scope = perm.Scope,
-                Decision = perm.Decision,
-                IsCustomized = perm.IsCustomized
-            });
+            Tool = ToolActionMapper.NormalizeTool(p.Tool),
+            Scope = p.Scope,
+            Decision = ToolActionMapper.NormalizeBinaryDecision(p.Decision),
+            IsCustomized = p.IsCustomized
+        }).ToList();
+
+        foreach (var basic in ToolActionMapper.NormalizeBasicRules(
+            agent.OverrideBasicRules
+                ? dtoPermsNormalized.Where(p => ToolActionMapper.IsBasicRuleTool(p.Tool))
+                : projectBasicRules))
+        {
+            basic.IsCustomized = agent.OverrideBasicRules;
+            agent.Permissions.Add(basic);
+        }
+
+        foreach (var cmd in ToolActionMapper.NormalizeAgentCommandRules(dtoPermsNormalized))
+        {
+            agent.Permissions.Add(cmd);
         }
 
         foreach (var pattern in dto.PathJailPatterns)

@@ -30,11 +30,60 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
         "pwsh",
         "bash",
         "sh",
+        "wsl",
         "python",
         "python3",
         "py",
         "curl",
-        "wget"
+        "wget",
+        "bitsadmin",
+        "certutil",
+        "git",
+        "sqlite3",
+        "psql",
+        "mysql",
+        "sqlcmd",
+        "mongosh",
+        "redis-cli",
+        "findstr",
+        "rg",
+        "ripgrep",
+        "grep",
+        "egrep",
+        "fgrep",
+        "ag",
+        "ack",
+        "where"
+    };
+
+    private static readonly HashSet<string> DirectSearchBinaries = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "findstr",
+        "rg",
+        "ripgrep",
+        "grep",
+        "egrep",
+        "fgrep",
+        "ag",
+        "ack",
+        "where"
+    };
+
+    private static readonly HashSet<string> DirectDatabaseBinaries = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "sqlite3",
+        "psql",
+        "mysql",
+        "sqlcmd",
+        "mongosh",
+        "redis-cli"
+    };
+
+    private static readonly HashSet<string> DirectFetchBinaries = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "curl",
+        "wget",
+        "bitsadmin"
     };
 
     private static readonly string[] IgnoredFolderSegments =
@@ -128,9 +177,16 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
         try
         {
             var initialSnap = _ruleCache.Current;
-            IReadOnlyList<ProjectWorkspace> initialWorkspaces = initialSnap.Version > 0 && !initialSnap.IsTamperedDenyAll
-                ? initialSnap.Workspaces
-                : _guardrailStore.LoadAllWorkspaces();
+            IReadOnlyList<ProjectWorkspace> initialWorkspaces;
+            if (initialSnap.Version > 0 && !initialSnap.IsTamperedDenyAll)
+            {
+                initialWorkspaces = initialSnap.Workspaces;
+            }
+            else
+            {
+                initialWorkspaces = _guardrailStore.LoadAllWorkspaces();
+                WorkspacePathHierarchy.ApplyHierarchyMetadata(initialWorkspaces);
+            }
 
             if (_classFolderSync is not null)
             {
@@ -145,7 +201,7 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
             {
                 foreach (var ws in initialWorkspaces.Where(w => !string.IsNullOrWhiteSpace(w.Path) && Directory.Exists(w.Path)))
                 {
-                    if (ws.IsGuardAttached)
+                    if (ws.EffectiveGuardAttached)
                     {
                         _mcpWrapper.SyncWorkspaceHooks(ws);
                     }
@@ -199,12 +255,19 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
         try
         {
             var snap = _ruleCache.Current;
-            IReadOnlyList<ProjectWorkspace> workspaces = snap.Version > 0 && !snap.IsTamperedDenyAll
-                ? snap.Workspaces
-                : _guardrailStore.LoadAllWorkspaces();
+            IReadOnlyList<ProjectWorkspace> workspaces;
+            if (snap.Version > 0 && !snap.IsTamperedDenyAll)
+            {
+                workspaces = snap.Workspaces;
+            }
+            else
+            {
+                workspaces = _guardrailStore.LoadAllWorkspaces();
+                WorkspacePathHierarchy.ApplyHierarchyMetadata(workspaces);
+            }
 
             var activeWs = workspaces
-                .Where(w => w.IsGuardAttached &&
+                .Where(w => w.EffectiveGuardAttached &&
                             !string.IsNullOrWhiteSpace(w.Path) &&
                             Directory.Exists(w.Path))
                 .ToDictionary(w => w.Id, StringComparer.OrdinalIgnoreCase);
@@ -263,7 +326,7 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
             return;
         }
 
-        if (!_watchedWorkspaces.TryGetValue(workspaceId, out var workspace) || !workspace.IsGuardAttached)
+        if (!_watchedWorkspaces.TryGetValue(workspaceId, out var workspace) || !workspace.EffectiveGuardAttached)
         {
             return;
         }
@@ -466,17 +529,31 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
                 continue;
             }
 
-            var workspace = !string.IsNullOrWhiteSpace(parentAgent.MatchedWorkspaceId)
-                ? _guardrailStore.GetWorkspace(parentAgent.MatchedWorkspaceId)
-                : null;
-            if (workspace is null || !workspace.IsGuardAttached)
+            ProjectWorkspace? workspace = null;
+            if (!string.IsNullOrWhiteSpace(parentAgent.MatchedWorkspaceId))
+            {
+                var cacheSnap = _ruleCache.Current;
+                if (cacheSnap.Version > 0 && cacheSnap.WorkspacesById.TryGetValue(parentAgent.MatchedWorkspaceId, out var cachedWs))
+                {
+                    workspace = cachedWs;
+                }
+                else
+                {
+                    var all = _guardrailStore.LoadAllWorkspaces();
+                    WorkspacePathHierarchy.ApplyHierarchyMetadata(all);
+                    workspace = all.FirstOrDefault(w => string.Equals(w.Id, parentAgent.MatchedWorkspaceId, StringComparison.OrdinalIgnoreCase));
+                }
+            }
+            if (workspace is null || !workspace.EffectiveGuardAttached)
             {
                 continue;
             }
 
-            var agent = (!string.IsNullOrWhiteSpace(parentAgent.MatchedAgentId)
-                ? workspace.Agents.FirstOrDefault(a => string.Equals(a.Id, parentAgent.MatchedAgentId, StringComparison.OrdinalIgnoreCase))
-                : null) ?? workspace.Agents.FirstOrDefault(a => string.Equals(a.Name, parentAgent.Name, StringComparison.OrdinalIgnoreCase));
+            var agent = HardenedPolicyEvaluator.FindConfiguredAgent(
+                workspace,
+                parentAgent.MatchedAgentId,
+                parentAgent.Name,
+                parentAgent.ProcessName);
 
             if (agent is not null && !agent.GuardAttached)
             {
@@ -485,15 +562,91 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
 
             bool isRestrictedAgent = _tokenInspector is not null && _tokenInspector.IsProcessTokenRestricted(parentAgent.Pid);
             GetCustomizedShellPolicy(agent, out bool hasExplicitExecBlock, out bool hasExplicitExecAsk, out bool hasShellRegex);
-
-            // Kernel-guarded restricted agents have read_file & list_directory enforced at NTFS level;
-            // skip background child-shell interception unless an explicit Block/ShellRegex/customized Ask rule exists.
-            if (isRestrictedAgent && !hasExplicitExecBlock && !hasExplicitExecAsk && !hasShellRegex)
+            var normalizedBasicRules = ToolActionMapper.NormalizeBasicRules(workspace.BasicRules);
+            bool IsBasicToolBlocked(string canonicalBasicTool)
             {
-                continue;
+                var overridePerm = (agent?.OverrideBasicRules ?? false)
+                    ? agent.Permissions.FirstOrDefault(p =>
+                        string.Equals(ToolActionMapper.NormalizeTool(p.Tool), canonicalBasicTool, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                var wsRule = normalizedBasicRules.FirstOrDefault(r =>
+                    string.Equals(ToolActionMapper.NormalizeTool(r.Tool), canonicalBasicTool, StringComparison.OrdinalIgnoreCase));
+                return (overridePerm?.Decision ?? wsRule?.Decision) == PolicyRuleDecision.Block;
             }
 
+            bool hasBlockedSearch = IsBasicToolBlocked(ToolActionMapper.SearchFile);
+
+            bool IsCommandBlocked(string canonicalTool) =>
+                agent?.Permissions.Any(p =>
+                    string.Equals(ToolActionMapper.NormalizeTool(p.Tool), canonicalTool, StringComparison.OrdinalIgnoreCase) &&
+                    p.Decision == PolicyRuleDecision.Block) ?? false;
+
             var commandLine = NtProcessReader.ReadPebDetailsSafe(pid, includeEnvironment: false).CommandLine ?? cleanExe;
+            string? toolOverride = null;
+
+            // Direct single-purpose CLI binaries (DB CLIs, fetch downloaders, mutating git invocations) map cleanly to their own command rule.
+            if (DirectDatabaseBinaries.Contains(cleanExe))
+            {
+                if (!IsCommandBlocked(ToolActionMapper.DatabaseQuery))
+                {
+                    continue;
+                }
+
+                toolOverride = ToolActionMapper.DatabaseQuery;
+            }
+            else if (DirectFetchBinaries.Contains(cleanExe) ||
+                     (string.Equals(cleanExe, "certutil", StringComparison.OrdinalIgnoreCase) &&
+                      commandLine.Contains("urlcache", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (!IsCommandBlocked(ToolActionMapper.FetchUrl))
+                {
+                    continue;
+                }
+
+                toolOverride = ToolActionMapper.FetchUrl;
+            }
+            else if (string.Equals(cleanExe, "git", StringComparison.OrdinalIgnoreCase))
+            {
+                // Preserve read-only git inspection (status/diff/log/branch); intercept ONLY mutating git commands.
+                bool isMutatingGit = ToolActionMapper.ClassifyShellCommandTools(commandLine)
+                    .Contains(ToolActionMapper.GitCommit, StringComparer.OrdinalIgnoreCase);
+                if (!isMutatingGit || !IsCommandBlocked(ToolActionMapper.GitCommit))
+                {
+                    continue;
+                }
+
+                toolOverride = ToolActionMapper.GitCommit;
+            }
+            else if (!hasExplicitExecBlock && !hasExplicitExecAsk && !hasShellRegex)
+            {
+                string? matchedBlockedCmdTool = ToolActionMapper.ClassifyShellCommandTools(commandLine)
+                    .FirstOrDefault(IsCommandBlocked);
+
+                if (matchedBlockedCmdTool is not null)
+                {
+                    toolOverride = matchedBlockedCmdTool;
+                }
+                else if (hasBlockedSearch && DirectSearchBinaries.Contains(cleanExe))
+                {
+                    toolOverride = ToolActionMapper.SearchFile;
+                }
+                else
+                {
+                    string? matchedBlockedBasicTool = ToolActionMapper.ClassifyShellBasicTools(commandLine)
+                        .FirstOrDefault(IsBasicToolBlocked);
+                    if (matchedBlockedBasicTool is not null)
+                    {
+                        toolOverride = matchedBlockedBasicTool;
+                    }
+                    else if (isRestrictedAgent)
+                    {
+                        // Kernel-guarded restricted agents have read_file & list_directory enforced at NTFS level;
+                        // skip idle/benign background child shells to prevent flicker or bogus timeouts.
+                        continue;
+                    }
+                }
+            }
+
             _ = EvaluateChildShellCommandAsync(
                 pid,
                 createTicks,
@@ -505,7 +658,8 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
                 suppressConsoleAttach: true,
                 suppressUnconfiguredAskPrompt: !hasExplicitExecAsk,
                 suppressShellBasicRuleInheritance: isRestrictedAgent,
-                ct);
+                ct,
+                toolOverride);
         }
 
         foreach (var knownKey in _seenChildKeys.Keys)
@@ -554,16 +708,16 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
             }
 
             var workspace = ResolveWorkspaceForDetectedAgent(agentDto, workspaces);
-            if (workspace is null || !workspace.IsGuardAttached)
+            if (workspace is null || !workspace.EffectiveGuardAttached)
             {
                 continue;
             }
 
-            var configuredAgent = (!string.IsNullOrWhiteSpace(agentDto.MatchedAgentId)
-                ? workspace.Agents.FirstOrDefault(a => string.Equals(a.Id, agentDto.MatchedAgentId, StringComparison.OrdinalIgnoreCase))
-                : null) ?? workspace.Agents.FirstOrDefault(a =>
-                    string.Equals(a.Name, agentDto.Name, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(a.ShortName, agentDto.Name, StringComparison.OrdinalIgnoreCase));
+            var configuredAgent = HardenedPolicyEvaluator.FindConfiguredAgent(
+                workspace,
+                agentDto.MatchedAgentId,
+                agentDto.Name,
+                agentDto.ProcessName);
 
             if (configuredAgent is not null && !configuredAgent.GuardAttached)
             {
@@ -811,11 +965,12 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
 
         foreach (var basicTool in ToolActionMapper.BasicRuleTools)
         {
-            var custom = configuredAgent?.Permissions.FirstOrDefault(p =>
-                p.IsCustomized &&
-                string.Equals(ToolActionMapper.NormalizeTool(p.Tool), basicTool, StringComparison.OrdinalIgnoreCase));
+            var agentOverride = configuredAgent is { OverrideBasicRules: true }
+                ? configuredAgent.Permissions.FirstOrDefault(p =>
+                    string.Equals(ToolActionMapper.NormalizeTool(p.Tool), basicTool, StringComparison.OrdinalIgnoreCase))
+                : null;
 
-            var effectiveDecision = custom?.Decision
+            var effectiveDecision = agentOverride?.Decision
                 ?? (basicByTool.TryGetValue(basicTool, out var projectDecision)
                     ? projectDecision
                     : PolicyRuleDecision.Allow);
@@ -939,15 +1094,17 @@ public sealed class ProjectFolderGuardWorker : BackgroundService, IProjectFolder
         bool suppressConsoleAttach,
         bool suppressUnconfiguredAskPrompt,
         bool suppressShellBasicRuleInheritance,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? toolOverride = null)
     {
         bool suspended = TrySuspendProcess(childPid);
         try
         {
+            var effectiveTool = string.IsNullOrWhiteSpace(toolOverride) ? "execute_command" : toolOverride.Trim();
             var req = new ToolEvaluateRequest(
                 CallId: $"proc-{childPid}-{Guid.NewGuid():N}"[..16],
                 AgentId: agentId,
-                Tool: "execute_command",
+                Tool: effectiveTool,
                 ArgumentsJson: JsonSerializer.Serialize(new { command = commandLine }),
                 ArgumentsSummary: commandLine,
                 WorkspacePath: workspacePath,

@@ -207,6 +207,18 @@ public sealed class AgentShimService : IAgentShimService
     {
         try
         {
+            using (var readOnlyKey = Registry.CurrentUser.OpenSubKey("Environment", writable: false))
+            {
+                if (readOnlyKey?.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string readExisting)
+                {
+                    _ = PrependDirectoryToPathString(readExisting, shimsDir, out bool readChanged);
+                    if (!readChanged)
+                    {
+                        return false;
+                    }
+                }
+            }
+
             using var envKey = Registry.CurrentUser.OpenSubKey("Environment", writable: true)
                 ?? Registry.CurrentUser.CreateSubKey("Environment", writable: true);
             if (envKey is null)

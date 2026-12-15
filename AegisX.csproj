@@ -17,6 +17,7 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <DefaultItemExcludes>$(DefaultItemExcludes);AegisX.Core\**;AegisX.Proxy\**;backend\**;_recovered\**</DefaultItemExcludes>
   </PropertyGroup>
 
@@ -49,4 +50,18 @@
     <Compile Include="backend\AegisX.Daemon\Contracts\NdjsonPipeStream.cs" Link="Contracts\NdjsonPipeStream.cs" />
     <Compile Include="backend\AegisX.Daemon\Contracts\PipeEndpointHelper.cs" Link="Contracts\PipeEndpointHelper.cs" />
   </ItemGroup>
+
+  <!--
+    WindowsAppSDK.SelfContained.targets skips ExtractMicrosoftWindowsAppSDKMsixFiles /
+    CreateWinRTRegistration when a previously generated app.manifest is newer than the
+    extracted MSIX AppxManifest.xml (e.g. after switching Microsoft.WindowsAppSDK versions).
+    Invalidate stale MsixContent/Manifests whenever the csproj or lockfile changes.
+  -->
+  <Target Name="InvalidateStaleWindowsAppSdkManifest"
+          BeforeTargets="ExtractMicrosoftWindowsAppSDKMsixFiles;CreateWinRTRegistration"
+          Inputs="$(MSBuildProjectFullPath);$(ProjectAssetsFile)"
+          Outputs="$(IntermediateOutputPath)WindowsAppSdk.manifest.stamp">
+    <RemoveDir Directories="$(IntermediateOutputPath)MsixContent;$(IntermediateOutputPath)Manifests" />
+    <Touch Files="$(IntermediateOutputPath)WindowsAppSdk.manifest.stamp" AlwaysCreate="true" />
+  </Target>
 </Project>

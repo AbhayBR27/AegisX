@@ -1,5 +1,6 @@
 using AegisX.Helpers;
 using AegisX.Models;
+using AegisX.Services;
 using AegisX.ViewModels;
 using AegisX.Views;
 using Microsoft.UI;
@@ -26,6 +27,8 @@ public sealed partial class MainWindow : Window
     private readonly PointerEventHandler _globalPointerPressedHandler;
     private NavSection _initialNavSection = NavSection.Dashboard;
     private bool _isFrameLoaded;
+    private bool _isAddProjectDialogOpen;
+    private bool _pendingOpenAddProjectDialog;
 
     public MainViewModel ViewModel { get; }
 
@@ -71,6 +74,7 @@ public sealed partial class MainWindow : Window
             _isFrameLoaded = true;
             DpiScalingHelper.ConfigureHighDpiWindow(this, 1360, 860);
             NavigateTo(_initialNavSection);
+            TryFlushPendingAddProjectDialog();
         };
 
         RootGrid.Loaded += (_, _) =>
@@ -79,8 +83,53 @@ public sealed partial class MainWindow : Window
             {
                 ViewModel.CurrentRasterizationScale = RootGrid.XamlRoot.RasterizationScale;
                 RootGrid.XamlRoot.Changed += OnXamlRootChanged;
+                TryFlushPendingAddProjectDialog();
             }
         };
+    }
+
+    public void RequestOpenAddProjectDialog()
+    {
+        _pendingOpenAddProjectDialog = true;
+        TryFlushPendingAddProjectDialog();
+    }
+
+    private void TryFlushPendingAddProjectDialog()
+    {
+        if (!_pendingOpenAddProjectDialog || !_isFrameLoaded || RootGrid.XamlRoot is null)
+        {
+            return;
+        }
+
+        _pendingOpenAddProjectDialog = false;
+        DispatcherQueue?.TryEnqueue(() => _ = OpenAddProjectDialogAsync());
+    }
+
+    private async System.Threading.Tasks.Task OpenAddProjectDialogAsync()
+    {
+        if (_isAddProjectDialogOpen || RootGrid.XamlRoot is null)
+        {
+            return;
+        }
+
+        _isAddProjectDialogOpen = true;
+        try
+        {
+            var dialog = new RegisterFolderDialog(ViewModel)
+            {
+                XamlRoot = RootGrid.XamlRoot
+            };
+            await dialog.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            AegisClientLogger.Warn("MainWindow", "Error opening RegisterFolderDialog from tray action.", ex);
+            ViewModel.ReportNonFatalError($"Unable to open folder registration dialog: {ex.Message}");
+        }
+        finally
+        {
+            _isAddProjectDialogOpen = false;
+        }
     }
 
     public void ApplyTheme(ElementTheme theme)

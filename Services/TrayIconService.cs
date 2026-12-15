@@ -4,6 +4,12 @@ using System.Runtime.InteropServices;
 
 namespace AegisX.Services;
 
+public readonly record struct TrayRect(int Left, int Top, int Right, int Bottom);
+
+public readonly record struct TrayPoint(int X, int Y);
+
+public readonly record struct TrayMenuAnchor(TrayRect? IconRect, TrayPoint CursorPos);
+
 /// <summary>
 /// Manages the single Win32 <c>Shell_NotifyIconW</c> system tray icon owned by <c>AegisX.exe</c>.
 /// Routes <c>WM_LBUTTONDBLCLK</c> to restore/open <see cref="MainWindow"/> and
@@ -35,18 +41,20 @@ public sealed class TrayIconService : IDisposable
     private delegate nint WndProcDelegate(nint hWnd, uint msg, nuint wParam, nint lParam);
 
     private readonly Action _onDoubleClick;
-    private readonly Action _onContextMenuRequested;
+    private readonly Action<TrayMenuAnchor> _onContextMenuRequested;
     private readonly string _windowClassName = $"AegisX_TrayHost_{Guid.NewGuid():N}";
 
     private WndProcDelegate? _wndProcDelegate;
     private nint _hwnd;
     private nint _hIcon;
     private uint _taskbarCreatedMsg;
+    private static int _processWideInitialized;
     private long _lastRightClickTick;
     private bool _iconAdded;
     private bool _disposed;
+    private int _initialized;
 
-    public TrayIconService(Action onDoubleClick, Action onContextMenuRequested)
+    public TrayIconService(Action onDoubleClick, Action<TrayMenuAnchor> onContextMenuRequested)
     {
         _onDoubleClick = onDoubleClick ?? throw new ArgumentNullException(nameof(onDoubleClick));
         _onContextMenuRequested = onContextMenuRequested ?? throw new ArgumentNullException(nameof(onContextMenuRequested));
@@ -55,6 +63,12 @@ public sealed class TrayIconService : IDisposable
     public void Initialize(string tooltip = "AegisX — Developer Security Console")
     {
         if (_disposed || _hwnd != nint.Zero || !OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _initialized, 1, 0) != 0 ||
+            Interlocked.CompareExchange(ref _processWideInitialized, 1, 0) != 0)
         {
             return;
         }
@@ -164,56 +178,95 @@ public sealed class TrayIconService : IDisposable
 
     private nint WndProc(nint hWnd, uint msg, nuint wParam, nint lParam)
     {
-        if (_taskbarCreatedMsg != 0 && msg == _taskbarCreatedMsg)
+        try
         {
-            AddOrUpdateNotifyIcon("AegisX — Developer Security Console", NimAdd);
-            return nint.Zero;
-        }
-
-        if (msg == WmTrayCallback)
-        {
-            uint mouseMsg = unchecked((uint)(lParam.ToInt64() & 0xFFFF));
-            if (mouseMsg == WmLButtonDblClk)
+            if (msg == WmDestroy)
             {
-                try
+                RemoveNotifyIcon();
+                return DefWindowProcW(hWnd, msg, wParam, lParam);
+            }
+
+            if (_disposed)
+            {
+                return DefWindowProcW(hWnd, msg, wParam, lParam);
+            }
+
+            if (_taskbarCreatedMsg != 0 && msg == _taskbarCreatedMsg)
+            {
+                AddOrUpdateNotifyIcon("AegisX — Developer Security Console", NimAdd);
+                return nint.Zero;
+            }
+
+            if (msg == WmTrayCallback)
+            {
+                uint mouseMsg = unchecked((uint)(lParam.ToInt64() & 0xFFFF));
+                if (mouseMsg == WmLButtonDblClk)
                 {
                     _onDoubleClick();
-                }
-                catch (Exception ex)
-                {
-                    AegisClientLogger.Warn("TrayIcon", "Tray double-click callback failed.", ex);
+                    return nint.Zero;
                 }
 
-                return nint.Zero;
-            }
-
-            if (mouseMsg == WmRButtonUp || mouseMsg == WmContextMenu)
-            {
-                long now = Environment.TickCount64;
-                if (now - _lastRightClickTick > 80)
+                if (mouseMsg == WmRButtonUp || mouseMsg == WmContextMenu)
                 {
-                    _lastRightClickTick = now;
-                    try
+                    long now = Environment.TickCount64;
+                    if (now - _lastRightClickTick > 80)
                     {
+                        _lastRightClickTick = now;
                         // Do not call SetForegroundWindow here so Windows keeps the system tray / overflow flyout open.
-                        _onContextMenuRequested();
+                        var anchor = CaptureAnchor();
+                        _onContextMenuRequested(anchor);
                     }
-                    catch (Exception ex)
-                    {
-                        AegisClientLogger.Warn("TrayIcon", "Tray context menu callback failed.", ex);
-                    }
-                }
 
-                return nint.Zero;
+                    return nint.Zero;
+                }
             }
         }
-
-        if (msg == WmDestroy)
+        catch (Exception ex)
         {
-            RemoveNotifyIcon();
+            AegisClientLogger.Warn("TrayIcon", "Exception inside TrayIconService WndProc.", ex);
         }
 
         return DefWindowProcW(hWnd, msg, wParam, lParam);
+    }
+
+    private TrayMenuAnchor CaptureAnchor()
+    {
+        var cursor = GetCursorPos(out var pt)
+            ? new TrayPoint(pt.X, pt.Y)
+            : new TrayPoint(0, 0);
+
+        TrayRect? iconRect = null;
+        if (_hwnd != nint.Zero)
+        {
+            try
+            {
+                var identifier = new NotifyIconIdentifier
+                {
+                    cbSize = (uint)Marshal.SizeOf<NotifyIconIdentifier>(),
+                    hWnd = _hwnd,
+                    uID = 1,
+                    guidItem = Guid.Empty
+                };
+
+                if (Shell_NotifyIconGetRect(ref identifier, out var rawRect) == 0 &&
+                    rawRect.Right > rawRect.Left &&
+                    rawRect.Bottom > rawRect.Top)
+                {
+                    iconRect = new TrayRect(rawRect.Left, rawRect.Top, rawRect.Right, rawRect.Bottom);
+                }
+            }
+            catch (Exception ex)
+            {
+                AegisClientLogger.Warn("TrayIcon", "Shell_NotifyIconGetRect failed; falling back to cursor coordinates.", ex);
+            }
+        }
+
+        return new TrayMenuAnchor(iconRect, cursor);
+    }
+
+    public void RemoveIconImmediately()
+    {
+        RemoveNotifyIcon();
     }
 
     private void RemoveNotifyIcon()
@@ -242,6 +295,10 @@ public sealed class TrayIconService : IDisposable
         }
 
         _disposed = true;
+        if (Interlocked.Exchange(ref _initialized, 0) != 0)
+        {
+            _ = Interlocked.CompareExchange(ref _processWideInitialized, 0, 1);
+        }
         RemoveNotifyIcon();
 
         if (_hwnd != nint.Zero)
@@ -348,7 +405,41 @@ public sealed class TrayIconService : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyIcon(nint hIcon);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PointStruct
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RectStruct
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NotifyIconIdentifier
+    {
+        public uint cbSize;
+        public nint hWnd;
+        public uint uID;
+        public Guid guidItem;
+    }
+
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool Shell_NotifyIconW(uint dwMessage, [In] ref NotifyIconDataW lpData);
+
+    [DllImport("shell32.dll")]
+    private static extern int Shell_NotifyIconGetRect(
+        [In] ref NotifyIconIdentifier identifier,
+        out RectStruct iconLocation);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out PointStruct lpPoint);
 }

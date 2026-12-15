@@ -18,8 +18,26 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
     private const string SettingKey = "CliAgentExecutionMode";
     private const string ArchetypeCli = "Agentic CLI";
     private const int MaxAncestorWalkDepth = 16;
+    private static readonly TimeSpan DefaultApprovalTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ConsoleCooldown = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan TerminatedPidCooldown = TimeSpan.FromSeconds(3);
+
+    private static readonly HashSet<string> TerminalShellNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "windowsterminal",
+        "wt",
+        "openconsole",
+        "conhost",
+        "pwsh",
+        "powershell",
+        "cmd",
+        "bash",
+        "sh",
+        "zsh",
+        "fish",
+        "wsl",
+        "wslhost"
+    };
 
     private readonly record struct ProcessInstanceKey(int Pid, DateTimeOffset CreateTimeUtc);
 
@@ -31,6 +49,12 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
         public string? WorkspaceId { get; init; }
         public string? AgentId { get; init; }
         public string? ProjectName { get; init; }
+        public (int ShellPid, string AgentFamily)? ShellAgentKey { get; init; }
+        public DetectedAgentDto? SourceAgent { get; init; }
+        public TaskCompletionSource<CliPreLaunchResponse>? HeldLaunchCompletion { get; set; }
+        public CancellationTokenSource TimeoutCts { get; } = new();
+        public int DecisionClaimed;
+        public bool IsHeldLaunch { get; init; }
     }
 
     private sealed record GuardAuditItem(
@@ -43,20 +67,24 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
     private readonly ITelemetryAuditChannel? _auditChannel;
     private readonly IIpcEventBroadcaster? _broadcaster;
     private readonly ILogger<CliExecutionGuardService> _logger;
+    private readonly TimeSpan _approvalTimeout;
 
     private readonly object _sync = new();
     private readonly Dictionary<ProcessInstanceKey, byte> _allowedKeys = new();
     private readonly Dictionary<ProcessInstanceKey, byte> _blockedKeys = new();
     private readonly HashSet<ProcessInstanceKey> _cliRootKeys = new();
+    private readonly HashSet<(int Pid, long CreateTimeTicks)> _knownShellInstances = new();
     private readonly ConcurrentDictionary<(int Pid, long CreateTimeTicks), DateTimeOffset> _handledBlockedInstances = new();
     private readonly ConcurrentDictionary<int, DateTimeOffset> _recentTerminatedPids = new();
     private readonly ConcurrentDictionary<(int? ShellPid, string AgentName), DateTimeOffset> _consoleNotifyCooldowns = new();
-    private readonly ConcurrentDictionary<int, byte> _blockedPids = new();
     private readonly Dictionary<string, PendingCliApprovalEntry> _pendingByRequestId = new(StringComparer.Ordinal);
     private readonly Dictionary<ProcessInstanceKey, PendingCliApprovalEntry> _pendingByProcessKey = new();
+    private readonly Dictionary<(int ShellPid, string AgentFamily), PendingCliApprovalEntry> _pendingByShellAgent = new();
+    private readonly Dictionary<int, PendingCliApprovalEntry> _pendingChildPids = new();
 
     private CliExecutionMode _currentMode = CliExecutionMode.Allow;
     private DateTimeOffset _updatedUtc = DateTimeOffset.UtcNow;
+    private volatile bool _isShuttingDown;
 
     public CliExecutionGuardService(
         IProcessExecutionController processController,
@@ -64,7 +92,8 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
         SqliteConnectionFactory? connectionFactory = null,
         IAgentDiscoveryService? discoveryService = null,
         ITelemetryAuditChannel? auditChannel = null,
-        IIpcEventBroadcaster? broadcaster = null)
+        IIpcEventBroadcaster? broadcaster = null,
+        TimeSpan? approvalTimeout = null)
     {
         _processController = processController ?? throw new ArgumentNullException(nameof(processController));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -72,7 +101,12 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
         _discoveryService = discoveryService;
         _auditChannel = auditChannel;
         _broadcaster = broadcaster;
+        _approvalTimeout = approvalTimeout is { } customTimeout && customTimeout > TimeSpan.Zero
+            ? customTimeout
+            : DefaultApprovalTimeout;
     }
+
+    private int TimeoutSeconds => Math.Max(1, (int)Math.Ceiling(_approvalTimeout.TotalSeconds));
 
     public event Action<CliExecutionMode>? ModeChanged;
 
@@ -102,6 +136,65 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
     public bool IsBlockedPid(int pid) =>
         _recentTerminatedPids.TryGetValue(pid, out var at) &&
         (DateTimeOffset.UtcNow - at) < TimeSpan.FromSeconds(5);
+
+    public void BeginShutdown()
+    {
+        _isShuttingDown = true;
+        var now = DateTimeOffset.UtcNow;
+        var toResume = new List<PendingCliApprovalEntry>();
+        var resolvedEvents = new List<CliApprovalResolvedEvent>();
+
+        lock (_sync)
+        {
+            foreach (var entry in _pendingByRequestId.Values.ToList())
+            {
+                if (Interlocked.Exchange(ref entry.DecisionClaimed, 1) != 0)
+                {
+                    continue;
+                }
+
+                RemovePendingLocked(entry);
+                toResume.Add(entry);
+                resolvedEvents.Add(BuildResolvedEvent(
+                    entry.Prompt.RequestId,
+                    entry.Prompt.Pid,
+                    entry.Prompt.AgentName,
+                    allowed: true,
+                    reason: "shutdown",
+                    now));
+            }
+        }
+
+        foreach (var entry in toResume)
+        {
+            if (entry.HeldLaunchCompletion is { } tcs)
+            {
+                tcs.TrySetResult(new CliPreLaunchResponse(
+                    Allow: true,
+                    Reason: "shutdown",
+                    RequestId: entry.Prompt.RequestId,
+                    Mode: CliExecutionMode.Allow));
+            }
+            else
+            {
+                ResumeProcessAndChildren(entry.Prompt.Pid, entry.ChildPids);
+            }
+        }
+
+        if (resolvedEvents.Count > 0 && _broadcaster is not null)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await BroadcastResolvedEventsAsync(resolvedEvents, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch
+                {
+                }
+            });
+        }
+    }
 
     public async Task InitializeAsync(CancellationToken ct = default)
     {
@@ -150,12 +243,18 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
 
     public async Task<CliExecutionModeStateDto> SetModeAsync(CliExecutionMode mode, CancellationToken ct = default)
     {
+        if (_isShuttingDown)
+        {
+            return GetModeState();
+        }
+
         var now = DateTimeOffset.UtcNow;
         var resolvedEvents = new List<CliApprovalResolvedEvent>();
         var auditItems = new List<GuardAuditItem>();
         var evictedPids = new List<int>();
         var pendingToTerminate = new List<(PendingCliApprovalEntry Entry, string Message)>();
         var pendingToResume = new List<PendingCliApprovalEntry>();
+        var existingToPromptAndSuspend = new List<PendingCliApprovalEntry>();
         var activeCliToTerminate = new List<(DetectedAgentDto Agent, string Message)>();
 
         await PersistModeAsync(mode, now, ct).ConfigureAwait(false);
@@ -167,34 +266,67 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
 
             if (mode == CliExecutionMode.AskUser)
             {
-                // Preserve currently active CLI sessions when entering AskUser so only newly spawned CLIs prompt.
+                // Sweep all active PrimaryAgent + Agentic CLI sessions: suspend and prompt "keep running?"
                 var snapshotAgents = _discoveryService?.GetCachedSnapshot().Agents ?? [];
+                RecordKnownShellPidsLocked(snapshotAgents);
+                var batchChildPids = CollectAllNonMcpChildPids(snapshotAgents);
+
                 foreach (var agent in snapshotAgents)
                 {
-                    if (!IsTargetCliAgent(agent))
+                    if (!IsTargetCliAgent(agent) || batchChildPids.Contains(agent.Pid))
                     {
                         continue;
                     }
 
-                    _cliRootKeys.Add(BuildProcessKey(agent.Pid));
-                    RegisterAllowedProcessTreeLocked(agent.Pid, GetNonMcpChildPids(agent));
+                    var liveCreateTime = _processController.GetProcessCreateTimeUtc(agent.Pid);
+                    if (liveCreateTime is null)
+                    {
+                        continue;
+                    }
+
+                    var key = new ProcessInstanceKey(agent.Pid, liveCreateTime.Value);
+                    _cliRootKeys.Add(key);
+
+                    if (IsAlreadyPendingLocked(agent.Pid, key, agent.ShellPid, agent.Name, agent.ProcessName))
+                    {
+                        continue;
+                    }
+
+                    var nonMcpChildren = GetNonMcpChildPids(agent);
+                    _allowedKeys.Remove(key);
+                    foreach (int childPid in nonMcpChildren)
+                    {
+                        _allowedKeys.Remove(BuildProcessKey(childPid));
+                    }
+
+                    var entry = BuildPendingEntryFromAgent(agent, key, nonMcpChildren, now, isAlreadyRunning: true);
+                    RegisterPendingLocked(entry);
+                    existingToPromptAndSuspend.Add(entry);
                 }
             }
             else if (mode == CliExecutionMode.Allow)
             {
                 foreach (var entry in _pendingByRequestId.Values.ToList())
                 {
+                    if (Interlocked.Exchange(ref entry.DecisionClaimed, 1) != 0)
+                    {
+                        continue;
+                    }
+
                     RemovePendingLocked(entry);
-                    _cliRootKeys.Add(entry.ProcessKey);
-                RegisterAllowedProcessTreeLocked(entry.Prompt.Pid, entry.ChildPids);
+                    if (entry.ProcessKey.Pid > 4)
+                    {
+                        _cliRootKeys.Add(entry.ProcessKey);
+                        RegisterAllowedProcessTreeLocked(entry.Prompt.Pid, entry.ChildPids);
+                    }
                     pendingToResume.Add(entry);
-                    resolvedEvents.Add(new CliApprovalResolvedEvent(
+                    resolvedEvents.Add(BuildResolvedEvent(
                         entry.Prompt.RequestId,
                         entry.Prompt.Pid,
                         entry.Prompt.AgentName,
-                        Allowed: true,
-                        Reason: "System policy switched to Allow.",
-                        ResolvedUtc: now));
+                        allowed: true,
+                        reason: "policy_allow",
+                        now));
                     auditItems.Add(BuildAuditItem(
                         entry.WorkspaceId,
                         entry.AgentId,
@@ -210,19 +342,27 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
             {
                 foreach (var entry in _pendingByRequestId.Values.ToList())
                 {
+                    if (Interlocked.Exchange(ref entry.DecisionClaimed, 1) != 0)
+                    {
+                        continue;
+                    }
+
                     RemovePendingLocked(entry);
-                    long? pendingCreateTicks = entry.ProcessKey.CreateTimeUtc != DateTimeOffset.MinValue
-                        ? entry.ProcessKey.CreateTimeUtc.UtcTicks
-                        : _processController.GetProcessCreateTimeUtc(entry.Prompt.Pid)?.UtcTicks;
-                    MarkBlockedTreeHandledLocked(entry.Prompt.Pid, pendingCreateTicks, entry.ChildPids, now);
+                    if (!entry.IsHeldLaunch)
+                    {
+                        long? pendingCreateTicks = entry.ProcessKey.CreateTimeUtc != DateTimeOffset.MinValue
+                            ? entry.ProcessKey.CreateTimeUtc.UtcTicks
+                            : _processController.GetProcessCreateTimeUtc(entry.Prompt.Pid)?.UtcTicks;
+                        MarkBlockedTreeHandledLocked(entry.Prompt.Pid, pendingCreateTicks, entry.ChildPids, now);
+                    }
                     pendingToTerminate.Add((entry, BuildPolicySwitchBlockedMessage(entry.Prompt.AgentName)));
-                    resolvedEvents.Add(new CliApprovalResolvedEvent(
+                    resolvedEvents.Add(BuildResolvedEvent(
                         entry.Prompt.RequestId,
                         entry.Prompt.Pid,
                         entry.Prompt.AgentName,
-                        Allowed: false,
-                        Reason: "System policy switched to Block.",
-                        ResolvedUtc: now));
+                        allowed: false,
+                        reason: "policy_block",
+                        now));
                     auditItems.Add(BuildAuditItem(
                         entry.WorkspaceId,
                         entry.AgentId,
@@ -235,6 +375,7 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
                 }
 
                 var snapshotAgents = _discoveryService?.GetCachedSnapshot().Agents ?? [];
+                RecordKnownShellPidsLocked(snapshotAgents);
                 foreach (var agent in snapshotAgents)
                 {
                     if (!IsTargetCliAgent(agent))
@@ -280,16 +421,39 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
             }
         }
 
-        // Execute OS process operations outside the lock.
+        // Execute OS process operations & broadcasts outside the lock.
         foreach (var entry in pendingToResume)
         {
-            ResumeProcessAndChildren(entry.Prompt.Pid, entry.ChildPids);
+            if (entry.HeldLaunchCompletion is { } tcs)
+            {
+                tcs.TrySetResult(new CliPreLaunchResponse(
+                    Allow: true,
+                    Reason: "policy_allow",
+                    RequestId: entry.Prompt.RequestId,
+                    Mode: CliExecutionMode.Allow));
+            }
+            else
+            {
+                ResumeProcessAndChildren(entry.Prompt.Pid, entry.ChildPids);
+            }
         }
 
         foreach (var (entry, message) in pendingToTerminate)
         {
-            ExecuteBlockedTermination(entry.Prompt.Pid, entry.ChildPids, entry.Prompt.ShellPid, entry.Prompt.AgentName, message, now);
-            evictedPids.Add(entry.Prompt.Pid);
+            if (entry.HeldLaunchCompletion is { } tcs)
+            {
+                tcs.TrySetResult(new CliPreLaunchResponse(
+                    Allow: false,
+                    Reason: "policy_block",
+                    RequestId: entry.Prompt.RequestId,
+                    Mode: CliExecutionMode.Block,
+                    TerminalErrorMessage: message));
+            }
+            else
+            {
+                ExecuteBlockedTermination(entry.Prompt.Pid, entry.ChildPids, entry.Prompt.ShellPid, entry.Prompt.AgentName, message, now);
+                evictedPids.Add(entry.Prompt.Pid);
+            }
         }
 
         foreach (var (agent, message) in activeCliToTerminate)
@@ -308,36 +472,62 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
         await BroadcastResolvedEventsAsync(resolvedEvents, ct).ConfigureAwait(false);
         await BroadcastSafeAsync(IpcMessageTypes.CliGuardModeChanged, state, ct).ConfigureAwait(false);
 
+        foreach (var entry in existingToPromptAndSuspend)
+        {
+            if (_isShuttingDown)
+            {
+                break;
+            }
+
+            SuspendProcessAndChildren(entry.Prompt.Pid, entry.ChildPids);
+            StartPendingTimeoutWatcher(entry);
+            await BroadcastSafeAsync(IpcMessageTypes.CliGuardApprovalRequested, entry.Prompt, ct).ConfigureAwait(false);
+        }
+
         try { ModeChanged?.Invoke(mode); } catch { }
 
         return state;
     }
 
-    public async Task<IpcAckResponse> DecidePendingAsync(CliApprovalDecisionRequest request, CancellationToken ct = default)
+    public Task<IpcAckResponse> DecidePendingAsync(CliApprovalDecisionRequest request, CancellationToken ct = default) =>
+        DecideAsync(request, ct);
+
+    public async Task<IpcAckResponse> DecideAsync(CliApprovalDecisionRequest request, CancellationToken ct = default)
     {
         if (request is null || string.IsNullOrWhiteSpace(request.RequestId))
         {
             return new IpcAckResponse(false, "RequestId is required.");
         }
 
+        bool effectiveAllow = ResolveEffectiveAllow(request);
         PendingCliApprovalEntry? entry;
         var now = DateTimeOffset.UtcNow;
+        bool isDismissed = string.Equals(request.Reason, "dismissed", StringComparison.OrdinalIgnoreCase);
+        string resolvedReason = effectiveAllow
+            ? (!string.IsNullOrWhiteSpace(request.Reason) ? request.Reason! : "user_allowed")
+            : isDismissed
+                ? "dismissed"
+                : (!string.IsNullOrWhiteSpace(request.Reason) ? request.Reason! : "user_denied");
 
         lock (_sync)
         {
-            if (!_pendingByRequestId.TryGetValue(request.RequestId, out entry))
+            if (!_pendingByRequestId.TryGetValue(request.RequestId, out entry) ||
+                Interlocked.Exchange(ref entry.DecisionClaimed, 1) != 0)
             {
                 return new IpcAckResponse(false, $"CLI approval request '{request.RequestId}' was already resolved or expired.");
             }
 
             RemovePendingLocked(entry);
 
-            if (request.Allow)
+            if (effectiveAllow)
             {
-                _cliRootKeys.Add(entry.ProcessKey);
-                RegisterAllowedProcessTreeLocked(entry.Prompt.Pid, entry.ChildPids);
+                if (entry.ProcessKey.Pid > 4)
+                {
+                    _cliRootKeys.Add(entry.ProcessKey);
+                    RegisterAllowedProcessTreeLocked(entry.Prompt.Pid, entry.ChildPids);
+                }
             }
-            else
+            else if (!entry.IsHeldLaunch)
             {
                 long? createTicks = entry.ProcessKey.CreateTimeUtc != DateTimeOffset.MinValue
                     ? entry.ProcessKey.CreateTimeUtc.UtcTicks
@@ -349,9 +539,21 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
         bool evicted = false;
         GuardAuditItem auditItem;
 
-        if (request.Allow)
+        if (effectiveAllow)
         {
-            ResumeProcessAndChildren(entry.Prompt.Pid, entry.ChildPids);
+            if (entry.HeldLaunchCompletion is { } tcs)
+            {
+                tcs.TrySetResult(new CliPreLaunchResponse(
+                    Allow: true,
+                    Reason: resolvedReason,
+                    RequestId: entry.Prompt.RequestId,
+                    Mode: CliExecutionMode.AskUser));
+            }
+            else
+            {
+                ResumeProcessAndChildren(entry.Prompt.Pid, entry.ChildPids);
+            }
+
             auditItem = BuildAuditItem(
                 entry.WorkspaceId,
                 entry.AgentId,
@@ -364,9 +566,25 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
         }
         else
         {
-            var denyMsg = BuildUserDeniedMessage(entry.Prompt.AgentName);
-            ExecuteBlockedTermination(entry.Prompt.Pid, entry.ChildPids, entry.Prompt.ShellPid, entry.Prompt.AgentName, denyMsg, now);
-            evicted = true;
+            var denyMsg = isDismissed
+                ? BuildDismissedMessage(entry.Prompt.AgentName)
+                : BuildUserDeniedMessage(entry.Prompt.AgentName);
+
+            if (entry.HeldLaunchCompletion is { } tcs)
+            {
+                tcs.TrySetResult(new CliPreLaunchResponse(
+                    Allow: false,
+                    Reason: resolvedReason,
+                    RequestId: entry.Prompt.RequestId,
+                    Mode: CliExecutionMode.AskUser,
+                    TerminalErrorMessage: denyMsg));
+            }
+            else
+            {
+                ExecuteBlockedTerminationIfAlive(entry.Prompt.Pid, entry.ChildPids, entry.Prompt.ShellPid, entry.Prompt.AgentName, denyMsg, now);
+                evicted = true;
+            }
+
             auditItem = BuildAuditItem(
                 entry.WorkspaceId,
                 entry.AgentId,
@@ -375,7 +593,9 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
                 entry.Prompt.CommandLine ?? entry.Prompt.ProcessName,
                 TelemetryDecision.Blocked,
                 isFromAskPrompt: true,
-                triggeredRule: "CLI Ask-User Policy (Blocked by User)");
+                triggeredRule: isDismissed
+                    ? "CLI Ask-User Policy (Notification Dismissed)"
+                    : "CLI Ask-User Policy (Blocked by User)");
         }
 
         if (evicted)
@@ -385,28 +605,160 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
 
         await RecordAuditItemsAsync([auditItem], ct).ConfigureAwait(false);
 
-        var resolvedEvent = new CliApprovalResolvedEvent(
+        var resolvedEvent = BuildResolvedEvent(
             entry.Prompt.RequestId,
             entry.Prompt.Pid,
             entry.Prompt.AgentName,
-            Allowed: request.Allow,
-            Reason: request.Allow ? "Allowed by user." : "Denied by user policy.",
-            ResolvedUtc: now);
+            allowed: effectiveAllow,
+            reason: resolvedReason,
+            now);
 
         await BroadcastSafeAsync(IpcMessageTypes.CliGuardApprovalResolved, resolvedEvent, ct).ConfigureAwait(false);
+        await BroadcastAgentDecisionDeltaAsync(entry, effectiveAllow, now, ct).ConfigureAwait(false);
 
-        return new IpcAckResponse(true, request.Allow ? "CLI execution resumed." : "CLI execution terminated.");
+        return new IpcAckResponse(true, effectiveAllow ? "CLI execution resumed." : "CLI execution terminated.");
+    }
+
+    public async Task<CliPreLaunchResponse> EvaluatePreLaunchAsync(CliPreLaunchRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (_isShuttingDown)
+        {
+            return new CliPreLaunchResponse(true, "shutdown", Mode: CliExecutionMode.Allow);
+        }
+
+        var mode = CurrentMode;
+        if (mode == CliExecutionMode.Allow)
+        {
+            return new CliPreLaunchResponse(true, "CLI execution policy is Allow.", Mode: CliExecutionMode.Allow);
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var targetExe = string.IsNullOrWhiteSpace(request.TargetExecutable) ? request.AgentName : request.TargetExecutable;
+        var processName = KernelProcessGraphService.NormalizeProcessName(Path.GetFileNameWithoutExtension(targetExe));
+        var agentName = string.IsNullOrWhiteSpace(request.AgentName)
+            ? (string.IsNullOrWhiteSpace(processName) ? "CLI Agent" : processName)
+            : request.AgentName.Trim();
+
+        string? safeProjectPath = !string.IsNullOrWhiteSpace(request.WorkingDirectory) &&
+                                  !ProjectAttributionEngine.IsPoisonedOrNonProjectPath(request.WorkingDirectory)
+            ? ProjectAttributionEngine.CanonicalizeDirectory(request.WorkingDirectory)
+            : null;
+        string? projectName = !string.IsNullOrWhiteSpace(safeProjectPath)
+            ? ResolveProjectLabel(safeProjectPath)
+            : null;
+
+        if (mode == CliExecutionMode.Block)
+        {
+            var blockMsg = BuildNewLaunchBlockedMessage(agentName);
+            var auditItem = BuildAuditItem(
+                workspaceId: null,
+                agentId: null,
+                agentName: agentName,
+                projectName: projectName ?? "System-Wide",
+                arguments: request.CommandLine ?? targetExe,
+                decision: TelemetryDecision.Blocked,
+                isFromAskPrompt: false,
+                triggeredRule: "CLI Execution Policy (Block)");
+            await RecordAuditItemsAsync([auditItem], ct).ConfigureAwait(false);
+
+            return new CliPreLaunchResponse(
+                Allow: false,
+                Reason: "policy_block",
+                Mode: CliExecutionMode.Block,
+                TerminalErrorMessage: blockMsg);
+        }
+
+        // AskUser mode: check if ShimPid has an already-approved Agentic CLI ancestor (never a terminal shell).
+        ProcessInstanceKey shimKey = request.ShimPid > 4 ? BuildProcessKey(request.ShimPid) : default;
+        PendingCliApprovalEntry entry = null!;
+        Task<CliPreLaunchResponse>? existingHeldTask = null;
+
+        lock (_sync)
+        {
+            if (request.ShellPid is > 4)
+            {
+                TryRecordKnownShellLocked(request.ShellPid.Value);
+            }
+
+            if (shimKey.Pid > 4 && IsProcessOrAncestorApprovedLocked(shimKey.Pid, shimKey))
+            {
+                return new CliPreLaunchResponse(true, "Inherited approved Agentic CLI ancestor.", Mode: CliExecutionMode.AskUser);
+            }
+
+            var shellKey = BuildShellAgentKey(request.ShellPid, agentName, processName);
+            if (shellKey is { } sk && _pendingByShellAgent.TryGetValue(sk, out var existingShellPending))
+            {
+                var existingTcs = existingShellPending.HeldLaunchCompletion ??=
+                    new TaskCompletionSource<CliPreLaunchResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+                existingHeldTask = existingTcs.Task;
+            }
+            else
+            {
+                var prompt = new CliApprovalPromptDto(
+                    RequestId: $"cliguard-{Guid.NewGuid():N}"[..20],
+                    Pid: request.ShimPid,
+                    AgentName: agentName,
+                    ProcessName: string.IsNullOrWhiteSpace(processName) ? agentName : processName,
+                    WorkingDirectory: safeProjectPath,
+                    TerminalHost: request.TerminalHost,
+                    ShellProcess: request.ShellProcess,
+                    ShellPid: request.ShellPid,
+                    CommandLine: request.CommandLine,
+                    RequestedUtc: now,
+                    ProjectName: projectName,
+                    ProjectPath: safeProjectPath,
+                    IsAlreadyRunning: false,
+                    TimeoutSeconds: TimeoutSeconds);
+
+                var tcs = new TaskCompletionSource<CliPreLaunchResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+                entry = new PendingCliApprovalEntry
+                {
+                    Prompt = prompt,
+                    ProcessKey = shimKey,
+                    ChildPids = Array.Empty<int>(),
+                    ProjectName = projectName ?? ResolveProjectLabel(safeProjectPath),
+                    ShellAgentKey = shellKey,
+                    HeldLaunchCompletion = tcs,
+                    IsHeldLaunch = true
+                };
+
+                RegisterPendingLocked(entry);
+            }
+        }
+
+        if (existingHeldTask is not null)
+        {
+            return await existingHeldTask.ConfigureAwait(false);
+        }
+
+        if (_isShuttingDown)
+        {
+            return new CliPreLaunchResponse(true, "shutdown", Mode: CliExecutionMode.Allow);
+        }
+
+        StartPendingTimeoutWatcher(entry);
+        await BroadcastSafeAsync(IpcMessageTypes.CliGuardApprovalRequested, entry.Prompt, CancellationToken.None).ConfigureAwait(false);
+
+        using var cancelReg = ct.Register(() => _ = CancelPendingByDisconnectOrCtrlCAsync(entry.Prompt.RequestId));
+        return await entry.HeldLaunchCompletion!.Task.ConfigureAwait(false);
     }
 
     public async Task EvaluateDiscoveredAgentsAsync(IReadOnlyList<DetectedAgentDto> currentAgents, CancellationToken ct = default)
     {
-        if (currentAgents is null)
+        if (currentAgents is null || _isShuttingDown)
         {
             return;
         }
 
         var mode = CurrentMode;
-        if (mode == CliExecutionMode.Allow && _pendingByRequestId.Count == 0)
+        if (mode == CliExecutionMode.Allow &&
+            _pendingByRequestId.Count == 0 &&
+            _allowedKeys.Count == 0 &&
+            _blockedKeys.Count == 0 &&
+            _cliRootKeys.Count == 0 &&
+            _knownShellInstances.Count == 0)
         {
             return;
         }
@@ -428,27 +780,42 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
 
         lock (_sync)
         {
+            RecordKnownShellPidsLocked(currentAgents);
+
             // Clean up pending prompts whose process vanished externally.
             foreach (var pending in _pendingByRequestId.Values.ToList())
             {
                 if (!livePids.Contains(pending.Prompt.Pid) &&
                     _processController.GetProcessCreateTimeUtc(pending.Prompt.Pid) is null)
                 {
+                    if (Interlocked.Exchange(ref pending.DecisionClaimed, 1) != 0)
+                    {
+                        continue;
+                    }
+
                     RemovePendingLocked(pending);
-                    expiredResolved.Add(new CliApprovalResolvedEvent(
+                    pending.HeldLaunchCompletion?.TrySetResult(new CliPreLaunchResponse(
+                        Allow: false,
+                        Reason: "cancelled",
+                        RequestId: pending.Prompt.RequestId,
+                        Mode: mode));
+                    expiredResolved.Add(BuildResolvedEvent(
                         pending.Prompt.RequestId,
                         pending.Prompt.Pid,
                         pending.Prompt.AgentName,
-                        Allowed: false,
-                        Reason: "Process exited before user decision.",
-                        ResolvedUtc: now));
+                        allowed: false,
+                        reason: "cancelled",
+                        now));
                 }
             }
 
             if (mode == CliExecutionMode.Allow)
             {
+                PruneTransientCooldowns(now);
                 goto AfterEval;
             }
+
+            var batchChildPids = CollectAllNonMcpChildPids(currentAgents);
 
             foreach (var agent in currentAgents)
             {
@@ -471,16 +838,23 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
 
                 if (mode == CliExecutionMode.Block)
                 {
-                    if (_pendingByProcessKey.TryGetValue(key, out var existingPending))
+                    if (_pendingByProcessKey.TryGetValue(key, out var existingPending) &&
+                        Interlocked.Exchange(ref existingPending.DecisionClaimed, 1) == 0)
                     {
                         RemovePendingLocked(existingPending);
-                        expiredResolved.Add(new CliApprovalResolvedEvent(
+                        existingPending.HeldLaunchCompletion?.TrySetResult(new CliPreLaunchResponse(
+                            Allow: false,
+                            Reason: "policy_block",
+                            RequestId: existingPending.Prompt.RequestId,
+                            Mode: CliExecutionMode.Block,
+                            TerminalErrorMessage: BuildNewLaunchBlockedMessage(existingPending.Prompt.AgentName)));
+                        expiredResolved.Add(BuildResolvedEvent(
                             existingPending.Prompt.RequestId,
                             existingPending.Prompt.Pid,
                             existingPending.Prompt.AgentName,
-                            Allowed: false,
-                            Reason: "System policy is Block.",
-                            ResolvedUtc: now));
+                            allowed: false,
+                            reason: "policy_block",
+                            now));
                     }
 
                     if (IsInstanceOrTreeAlreadyHandledLocked(agent.Pid, liveCreateTime.Value.UtcTicks, nonMcpChildren, now))
@@ -522,54 +896,16 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
                         continue;
                     }
 
-                    if (_pendingByProcessKey.ContainsKey(key) || HasPendingAncestorLocked(agent.Pid))
+                    if (batchChildPids.Contains(agent.Pid) ||
+                        IsAlreadyPendingLocked(agent.Pid, key, agent.ShellPid, agent.Name, agent.ProcessName))
                     {
                         continue;
                     }
 
                     var childPids = nonMcpChildren;
-                    string? rawProjectPath = !string.IsNullOrWhiteSpace(agent.ProjectPath)
-                        ? agent.ProjectPath
-                        : agent.WorkingDirectory;
-                    string? safeProjectPath = !string.IsNullOrWhiteSpace(rawProjectPath) &&
-                                              !ProjectAttributionEngine.IsPoisonedOrNonProjectPath(rawProjectPath)
-                        ? ProjectAttributionEngine.CanonicalizeDirectory(rawProjectPath)
-                        : null;
-                    string? safeProjectName = !string.IsNullOrWhiteSpace(agent.ProjectName) &&
-                                              !string.Equals(agent.ProjectName, "No workspace", StringComparison.OrdinalIgnoreCase)
-                        ? agent.ProjectName
-                        : !string.IsNullOrWhiteSpace(agent.MatchedWorkspaceName)
-                            ? agent.MatchedWorkspaceName
-                            : !string.IsNullOrWhiteSpace(safeProjectPath)
-                                ? ResolveProjectLabel(safeProjectPath)
-                                : null;
+                    var entry = BuildPendingEntryFromAgent(agent, key, childPids, now, isAlreadyRunning: false);
 
-                    var prompt = new CliApprovalPromptDto(
-                        RequestId: $"cliguard-{Guid.NewGuid():N}"[..20],
-                        Pid: agent.Pid,
-                        AgentName: agent.Name,
-                        ProcessName: agent.ProcessName,
-                        WorkingDirectory: safeProjectPath,
-                        TerminalHost: agent.TerminalHost,
-                        ShellProcess: agent.ShellProcess,
-                        ShellPid: agent.ShellPid,
-                        CommandLine: agent.CommandLine,
-                        RequestedUtc: now,
-                        ProjectName: safeProjectName,
-                        ProjectPath: safeProjectPath);
-
-                    var entry = new PendingCliApprovalEntry
-                    {
-                        Prompt = prompt,
-                        ProcessKey = key,
-                        ChildPids = childPids,
-                        WorkspaceId = agent.MatchedWorkspaceId,
-                        AgentId = agent.MatchedAgentId ?? agent.Id,
-                        ProjectName = safeProjectName ?? ResolveProjectLabel(safeProjectPath)
-                    };
-
-                    _pendingByRequestId[prompt.RequestId] = entry;
-                    _pendingByProcessKey[key] = entry;
+                    RegisterPendingLocked(entry);
                     toPromptAndSuspend.Add((entry, childPids));
                 }
             }
@@ -579,10 +915,16 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
         AfterEval:;
         }
 
-        // Suspend and notify newly detected AskUser targets outside lock.
+        // Suspend, arm 30s timeout watcher, and notify newly detected AskUser targets outside lock.
         foreach (var (entry, childPids) in toPromptAndSuspend)
         {
+            if (_isShuttingDown)
+            {
+                break;
+            }
+
             SuspendProcessAndChildren(entry.Prompt.Pid, childPids);
+            StartPendingTimeoutWatcher(entry);
             await BroadcastSafeAsync(IpcMessageTypes.CliGuardApprovalRequested, entry.Prompt, ct).ConfigureAwait(false);
         }
 
@@ -608,13 +950,479 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
             return false;
         }
 
-        if (string.Equals(KernelProcessGraphService.NormalizeProcessName(agent.ProcessName), "aegisx.mcpproxy", StringComparison.OrdinalIgnoreCase) ||
+        var cleanProcName = KernelProcessGraphService.NormalizeProcessName(agent.ProcessName);
+        if (TerminalShellNames.Contains(cleanProcName))
+        {
+            return false;
+        }
+
+        if (string.Equals(cleanProcName, "aegisx.mcpproxy", StringComparison.OrdinalIgnoreCase) ||
             AgentDiscoveryService.IsMcpServerInvocation(agent.CommandLine, agent.ProcessName))
         {
             return false;
         }
 
         return !_processController.IsProtectedProcess(agent.Pid, agent.ProcessName);
+    }
+
+    private PendingCliApprovalEntry BuildPendingEntryFromAgent(
+        DetectedAgentDto agent,
+        ProcessInstanceKey key,
+        IReadOnlyList<int> childPids,
+        DateTimeOffset now,
+        bool isAlreadyRunning)
+    {
+        string? rawProjectPath = !string.IsNullOrWhiteSpace(agent.ProjectPath)
+            ? agent.ProjectPath
+            : agent.WorkingDirectory;
+        string? safeProjectPath = !string.IsNullOrWhiteSpace(rawProjectPath) &&
+                                  !ProjectAttributionEngine.IsPoisonedOrNonProjectPath(rawProjectPath)
+            ? ProjectAttributionEngine.CanonicalizeDirectory(rawProjectPath)
+            : null;
+        string? safeProjectName = !string.IsNullOrWhiteSpace(agent.ProjectName) &&
+                                  !string.Equals(agent.ProjectName, "No workspace", StringComparison.OrdinalIgnoreCase)
+            ? agent.ProjectName
+            : !string.IsNullOrWhiteSpace(agent.MatchedWorkspaceName)
+                ? agent.MatchedWorkspaceName
+                : !string.IsNullOrWhiteSpace(safeProjectPath)
+                    ? ResolveProjectLabel(safeProjectPath)
+                    : null;
+
+        var prompt = new CliApprovalPromptDto(
+            RequestId: $"cliguard-{Guid.NewGuid():N}"[..20],
+            Pid: agent.Pid,
+            AgentName: agent.Name,
+            ProcessName: agent.ProcessName,
+            WorkingDirectory: safeProjectPath,
+            TerminalHost: agent.TerminalHost,
+            ShellProcess: agent.ShellProcess,
+            ShellPid: agent.ShellPid,
+            CommandLine: agent.CommandLine,
+            RequestedUtc: now,
+            ProjectName: safeProjectName,
+            ProjectPath: safeProjectPath,
+            IsAlreadyRunning: isAlreadyRunning,
+            TimeoutSeconds: TimeoutSeconds);
+
+        return new PendingCliApprovalEntry
+        {
+            Prompt = prompt,
+            ProcessKey = key,
+            ChildPids = childPids,
+            WorkspaceId = agent.MatchedWorkspaceId,
+            AgentId = agent.MatchedAgentId ?? agent.Id,
+            ProjectName = safeProjectName ?? ResolveProjectLabel(safeProjectPath),
+            ShellAgentKey = BuildShellAgentKey(agent.ShellPid, agent.Name, agent.ProcessName),
+            SourceAgent = agent
+        };
+    }
+
+    private static bool ResolveEffectiveAllow(CliApprovalDecisionRequest request)
+    {
+        if (!string.IsNullOrWhiteSpace(request.Decision))
+        {
+            var normalized = request.Decision.Trim();
+            if (normalized.Equals("block", StringComparison.OrdinalIgnoreCase) ||
+                normalized.Equals("block_cli", StringComparison.OrdinalIgnoreCase) ||
+                normalized.Equals("no", StringComparison.OrdinalIgnoreCase) ||
+                normalized.Equals("deny", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (normalized.Equals("allow", StringComparison.OrdinalIgnoreCase) ||
+                normalized.Equals("allow_cli", StringComparison.OrdinalIgnoreCase) ||
+                normalized.Equals("yes", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return request.Allow;
+    }
+
+    private static (int ShellPid, string AgentFamily)? BuildShellAgentKey(
+        int? shellPid,
+        string? agentName,
+        string? processName)
+    {
+        if (shellPid is not > 4)
+        {
+            return null;
+        }
+
+        string family = NormalizeAgentFamily(agentName, processName);
+        return string.IsNullOrEmpty(family) ? null : (shellPid.Value, family);
+    }
+
+    private static string NormalizeAgentFamily(string? agentName, string? processName)
+    {
+        var candidate = !string.IsNullOrWhiteSpace(agentName) ? agentName.Trim() : (processName ?? string.Empty).Trim();
+        var lower = candidate.ToLowerInvariant();
+        if (lower.EndsWith(".exe", StringComparison.Ordinal))
+        {
+            lower = lower[..^4];
+        }
+
+        return lower switch
+        {
+            "claude" or "claude code" => "claude code",
+            "gemini" or "gemini cli" => "gemini cli",
+            "codex" or "codex cli" => "codex cli",
+            "agy" or "antigravity cli" => "antigravity cli",
+            "copilot" or "gh" or "github copilot cli" => "github copilot cli",
+            "aider" or "aider cli" => "aider cli",
+            "opencode" or "opencode cli" => "opencode cli",
+            "hermes" or "hermes agent" => "hermes agent",
+            "goose" or "goose agent" => "goose agent",
+            _ => lower
+        };
+    }
+
+    private static HashSet<int> CollectAllNonMcpChildPids(IReadOnlyList<DetectedAgentDto> agents)
+    {
+        var childSet = new HashSet<int>();
+        foreach (var a in agents)
+        {
+            foreach (int cp in GetNonMcpChildPids(a))
+            {
+                if (cp > 4)
+                {
+                    childSet.Add(cp);
+                }
+            }
+        }
+        return childSet;
+    }
+
+    private void RegisterPendingLocked(PendingCliApprovalEntry entry)
+    {
+        _pendingByRequestId[entry.Prompt.RequestId] = entry;
+        if (entry.ProcessKey.Pid > 4)
+        {
+            _pendingByProcessKey[entry.ProcessKey] = entry;
+        }
+
+        if (entry.ShellAgentKey is { } sk)
+        {
+            _pendingByShellAgent[sk] = entry;
+        }
+
+        foreach (int cp in entry.ChildPids)
+        {
+            if (cp > 4)
+            {
+                _pendingChildPids[cp] = entry;
+            }
+        }
+    }
+
+    private bool IsAlreadyPendingLocked(
+        int pid,
+        ProcessInstanceKey key,
+        int? shellPid,
+        string? agentName,
+        string? processName)
+    {
+        if (_pendingByProcessKey.ContainsKey(key) ||
+            _pendingChildPids.ContainsKey(pid) ||
+            HasPendingAncestorLocked(pid))
+        {
+            return true;
+        }
+
+        var sk = BuildShellAgentKey(shellPid, agentName, processName);
+        if (sk is not null && _pendingByShellAgent.ContainsKey(sk.Value))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static CliApprovalResolvedEvent BuildResolvedEvent(
+        string requestId,
+        int pid,
+        string agentName,
+        bool allowed,
+        string reason,
+        DateTimeOffset resolvedUtc) =>
+        new(
+            RequestId: requestId,
+            Pid: pid,
+            AgentName: agentName,
+            Allowed: allowed,
+            Reason: reason,
+            ResolvedUtc: resolvedUtc,
+            Decision: allowed ? "Allow" : "Block",
+            ResolvedAtUtc: resolvedUtc);
+
+    private async Task BroadcastAgentDecisionDeltaAsync(
+        PendingCliApprovalEntry entry,
+        bool allowed,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        if (_broadcaster is null)
+        {
+            return;
+        }
+
+        if (!allowed)
+        {
+            string agentId = entry.AgentId ?? entry.SourceAgent?.Id ?? $"detected-{entry.Prompt.Pid}-{entry.Prompt.ProcessName}";
+            await BroadcastSafeAsync(
+                IpcMessageTypes.AgentExited,
+                new AgentExitedEvent(entry.Prompt.Pid, agentId, now),
+                ct).ConfigureAwait(false);
+            return;
+        }
+
+        var updatedDto = _discoveryService?
+            .GetCachedSnapshot()
+            .Agents
+            .FirstOrDefault(a => a.Pid == entry.Prompt.Pid);
+
+        updatedDto ??= entry.SourceAgent ?? new DetectedAgentDto(
+            Id: entry.AgentId ?? $"detected-{entry.Prompt.Pid}-{entry.Prompt.ProcessName}",
+            Name: entry.Prompt.AgentName,
+            ProcessName: entry.Prompt.ProcessName,
+            Pid: entry.Prompt.Pid,
+            RuntimeKind: AgentRuntimeKind.Cloud,
+            CloudProvider: null,
+            LocalRuntime: null,
+            RemoteEndpoints: Array.Empty<string>(),
+            LocalPorts: Array.Empty<int>(),
+            WorkingDirectory: entry.Prompt.WorkingDirectory,
+            CommandLine: entry.Prompt.CommandLine,
+            IsGuarded: !string.IsNullOrWhiteSpace(entry.WorkspaceId),
+            GuardedProxyId: null,
+            MatchedWorkspaceId: entry.WorkspaceId,
+            MatchedWorkspaceName: entry.ProjectName,
+            MatchedAgentId: entry.AgentId,
+            DetectedMarkers: Array.Empty<string>(),
+            DetectedUtc: entry.Prompt.RequestedUtc,
+            SourceType: AgentSourceType.CLI,
+            AgentArchetype: ArchetypeCli,
+            TerminalHost: entry.Prompt.TerminalHost,
+            ShellProcess: entry.Prompt.ShellProcess,
+            ShellPid: entry.Prompt.ShellPid,
+            ProjectName: entry.ProjectName,
+            ProjectPath: entry.Prompt.ProjectPath);
+
+        await BroadcastSafeAsync(
+            IpcMessageTypes.AgentUpdated,
+            new DetectedAgentDeltaEvent(updatedDto),
+            ct).ConfigureAwait(false);
+    }
+
+    private void RecordKnownShellPidsLocked(IReadOnlyList<DetectedAgentDto> agents)
+    {
+        foreach (var a in agents)
+        {
+            if (a.ShellPid is > 4)
+            {
+                TryRecordKnownShellLocked(a.ShellPid.Value);
+            }
+        }
+    }
+
+    private void TryRecordKnownShellLocked(int shellPid)
+    {
+        if (shellPid <= 4)
+        {
+            return;
+        }
+
+        var createTime = _processController.GetProcessCreateTimeUtc(shellPid);
+        if (createTime is { } ct && ct != DateTimeOffset.MinValue)
+        {
+            _knownShellInstances.Add((shellPid, ct.UtcTicks));
+        }
+    }
+
+    private bool IsKnownLiveShellLocked(int pid, Dictionary<int, long?>? probeCache = null)
+    {
+        if (pid <= 4 || _knownShellInstances.Count == 0)
+        {
+            return false;
+        }
+
+        if (probeCache is not null && probeCache.TryGetValue(pid, out long? cachedTicks))
+        {
+            return cachedTicks.HasValue && _knownShellInstances.Contains((pid, cachedTicks.Value));
+        }
+
+        var live = _processController.GetProcessCreateTimeUtc(pid);
+        long? liveTicks = live is { } ct && ct != DateTimeOffset.MinValue ? ct.UtcTicks : null;
+        if (probeCache is not null)
+        {
+            probeCache[pid] = liveTicks;
+        }
+
+        return liveTicks.HasValue && _knownShellInstances.Contains((pid, liveTicks.Value));
+    }
+
+    private void StartPendingTimeoutWatcher(PendingCliApprovalEntry entry)
+    {
+        var requestId = entry.Prompt.RequestId;
+        var token = entry.TimeoutCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(_approvalTimeout, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            await ExpirePendingRequestAsync(requestId).ConfigureAwait(false);
+        });
+    }
+
+    private async Task ExpirePendingRequestAsync(string requestId)
+    {
+        if (_isShuttingDown)
+        {
+            return;
+        }
+
+        PendingCliApprovalEntry? entry;
+        var now = DateTimeOffset.UtcNow;
+
+        lock (_sync)
+        {
+            if (_isShuttingDown ||
+                !_pendingByRequestId.TryGetValue(requestId, out entry) ||
+                Interlocked.Exchange(ref entry.DecisionClaimed, 1) != 0)
+            {
+                return;
+            }
+
+            RemovePendingLocked(entry);
+            if (!entry.IsHeldLaunch)
+            {
+                long? createTicks = entry.ProcessKey.CreateTimeUtc != DateTimeOffset.MinValue
+                    ? entry.ProcessKey.CreateTimeUtc.UtcTicks
+                    : _processController.GetProcessCreateTimeUtc(entry.Prompt.Pid)?.UtcTicks;
+                MarkBlockedTreeHandledLocked(entry.Prompt.Pid, createTicks, entry.ChildPids, now);
+            }
+        }
+
+        string timeoutMessage = BuildTimeoutMessage(entry.Prompt.AgentName, entry.Prompt.IsAlreadyRunning);
+        if (entry.HeldLaunchCompletion is { } tcs)
+        {
+            tcs.TrySetResult(new CliPreLaunchResponse(
+                Allow: false,
+                Reason: "timeout",
+                RequestId: entry.Prompt.RequestId,
+                Mode: CliExecutionMode.AskUser,
+                TimedOut: true,
+                TerminalErrorMessage: timeoutMessage));
+        }
+        else
+        {
+            ExecuteBlockedTerminationIfAlive(entry.Prompt.Pid, entry.ChildPids, entry.Prompt.ShellPid, entry.Prompt.AgentName, timeoutMessage, now);
+            _discoveryService?.EvictTerminatedAgent(entry.Prompt.Pid);
+        }
+
+        var auditItem = BuildAuditItem(
+            entry.WorkspaceId,
+            entry.AgentId,
+            entry.Prompt.AgentName,
+            entry.ProjectName ?? ResolveProjectLabel(entry.Prompt.WorkingDirectory),
+            entry.Prompt.CommandLine ?? entry.Prompt.ProcessName,
+            TelemetryDecision.Blocked,
+            isFromAskPrompt: true,
+            triggeredRule: entry.Prompt.IsAlreadyRunning
+                ? "CLI Keep-Running Policy (Timeout)"
+                : "CLI Ask-User Policy (Timeout)");
+
+        await RecordAuditItemsAsync([auditItem], CancellationToken.None).ConfigureAwait(false);
+
+        var resolvedEvent = BuildResolvedEvent(
+            entry.Prompt.RequestId,
+            entry.Prompt.Pid,
+            entry.Prompt.AgentName,
+            allowed: false,
+            reason: "timeout",
+            now);
+
+        await BroadcastSafeAsync(IpcMessageTypes.CliGuardApprovalResolved, resolvedEvent, CancellationToken.None).ConfigureAwait(false);
+        await BroadcastAgentDecisionDeltaAsync(entry, allowed: false, now, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task CancelPendingByDisconnectOrCtrlCAsync(string requestId)
+    {
+        PendingCliApprovalEntry? entry;
+        var now = DateTimeOffset.UtcNow;
+
+        lock (_sync)
+        {
+            if (!_pendingByRequestId.TryGetValue(requestId, out entry) ||
+                Interlocked.Exchange(ref entry.DecisionClaimed, 1) != 0)
+            {
+                return;
+            }
+
+            RemovePendingLocked(entry);
+        }
+
+        string cancelMsg = BuildCancelledMessage(entry.Prompt.AgentName);
+        if (entry.HeldLaunchCompletion is { } tcs)
+        {
+            tcs.TrySetResult(new CliPreLaunchResponse(
+                Allow: false,
+                Reason: "cancelled",
+                RequestId: entry.Prompt.RequestId,
+                Mode: CliExecutionMode.AskUser,
+                TerminalErrorMessage: cancelMsg));
+        }
+
+        // Print only if process or shell is still alive; skip silently when terminal already exited.
+        if (entry.Prompt.Pid > 4 &&
+            _processController.GetProcessCreateTimeUtc(entry.Prompt.Pid) is not null &&
+            !_processController.IsProtectedProcess(entry.Prompt.Pid))
+        {
+            _processController.WriteTerminalErrorAndTerminate(
+                entry.Prompt.Pid,
+                entry.ChildPids,
+                entry.Prompt.ShellPid,
+                cancelMsg,
+                terminateAfterWrite: false);
+        }
+
+        var resolvedEvent = BuildResolvedEvent(
+            entry.Prompt.RequestId,
+            entry.Prompt.Pid,
+            entry.Prompt.AgentName,
+            allowed: false,
+            reason: "cancelled",
+            now);
+
+        await BroadcastSafeAsync(IpcMessageTypes.CliGuardApprovalResolved, resolvedEvent, CancellationToken.None).ConfigureAwait(false);
+        await BroadcastAgentDecisionDeltaAsync(entry, allowed: false, now, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private void ExecuteBlockedTerminationIfAlive(
+        int targetPid,
+        IReadOnlyList<int>? childPids,
+        int? fallbackShellPid,
+        string agentName,
+        string message,
+        DateTimeOffset now)
+    {
+        bool targetAlive = targetPid > 4 && _processController.GetProcessCreateTimeUtc(targetPid) is not null;
+        bool shellAlive = fallbackShellPid is > 4 && _processController.GetProcessCreateTimeUtc(fallbackShellPid.Value) is not null;
+        if (!targetAlive && !shellAlive)
+        {
+            return;
+        }
+
+        ExecuteBlockedTermination(targetPid, childPids, fallbackShellPid, agentName, message, now);
     }
 
     private static IReadOnlyList<int> GetNonMcpChildPids(DetectedAgentDto agent)
@@ -650,7 +1458,7 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
 
     private void RegisterAllowedProcessTreeLocked(int rootPid, IReadOnlyList<int>? childPids)
     {
-        if (rootPid > 4 && !_processController.IsProtectedProcess(rootPid))
+        if (rootPid > 4 && !IsKnownLiveShellLocked(rootPid) && !_processController.IsProtectedProcess(rootPid))
         {
             _allowedKeys[BuildProcessKey(rootPid)] = 1;
         }
@@ -662,7 +1470,7 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
 
         foreach (int childPid in childPids)
         {
-            if (childPid > 4 && !_processController.IsProtectedProcess(childPid))
+            if (childPid > 4 && !IsKnownLiveShellLocked(childPid) && !_processController.IsProtectedProcess(childPid))
             {
                 _allowedKeys[BuildProcessKey(childPid)] = 1;
             }
@@ -702,7 +1510,6 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
     {
         if (rootPid > 4)
         {
-            _blockedPids[rootPid] = 1;
             _recentTerminatedPids[rootPid] = now;
             if (rootCreateTimeTicks.HasValue)
             {
@@ -723,7 +1530,6 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
                 continue;
             }
 
-            _blockedPids[childPid] = 1;
             _recentTerminatedPids[childPid] = now;
             var childCreateTime = _processController.GetProcessCreateTimeUtc(childPid);
             if (childCreateTime.HasValue)
@@ -803,12 +1609,119 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
                 }
             }
         }
+
+        PruneExitedProcessKeysLocked();
+    }
+
+    internal (int AllowedKeys, int BlockedKeys, int CliRootKeys, int KnownShellInstances) GetTrackedProcessCountsForTesting()
+    {
+        lock (_sync)
+        {
+            return (_allowedKeys.Count, _blockedKeys.Count, _cliRootKeys.Count, _knownShellInstances.Count);
+        }
+    }
+
+    private void PruneExitedProcessKeysLocked()
+    {
+        if (_allowedKeys.Count == 0 &&
+            _blockedKeys.Count == 0 &&
+            _cliRootKeys.Count == 0 &&
+            _knownShellInstances.Count == 0)
+        {
+            return;
+        }
+
+        var probeCache = new Dictionary<int, long?>();
+
+        if (_allowedKeys.Count > 0)
+        {
+            foreach (var key in _allowedKeys.Keys.ToArray())
+            {
+                if (!_pendingByProcessKey.ContainsKey(key) &&
+                    !IsSameProcessInstanceAliveLocked(key.Pid, key.CreateTimeUtc.UtcTicks, probeCache))
+                {
+                    _allowedKeys.Remove(key);
+                }
+            }
+        }
+
+        if (_blockedKeys.Count > 0)
+        {
+            foreach (var key in _blockedKeys.Keys.ToArray())
+            {
+                if (!IsSameProcessInstanceAliveLocked(key.Pid, key.CreateTimeUtc.UtcTicks, probeCache))
+                {
+                    _blockedKeys.Remove(key);
+                }
+            }
+        }
+
+        if (_cliRootKeys.Count > 0)
+        {
+            foreach (var key in _cliRootKeys.ToArray())
+            {
+                if (!_pendingByProcessKey.ContainsKey(key) &&
+                    !IsSameProcessInstanceAliveLocked(key.Pid, key.CreateTimeUtc.UtcTicks, probeCache))
+                {
+                    _cliRootKeys.Remove(key);
+                }
+            }
+        }
+
+        if (_knownShellInstances.Count > 0)
+        {
+            foreach (var shellKey in _knownShellInstances.ToArray())
+            {
+                if (!IsSameProcessInstanceAliveLocked(shellKey.Pid, shellKey.CreateTimeTicks, probeCache))
+                {
+                    _knownShellInstances.Remove(shellKey);
+                }
+            }
+        }
+    }
+
+    private bool IsSameProcessInstanceAliveLocked(int pid, long expectedCreateTimeTicks, Dictionary<int, long?> probeCache)
+    {
+        if (pid <= 4 || expectedCreateTimeTicks <= 0)
+        {
+            return false;
+        }
+
+        if (!probeCache.TryGetValue(pid, out long? liveTicks))
+        {
+            var live = _processController.GetProcessCreateTimeUtc(pid);
+            liveTicks = live is { } ct && ct != DateTimeOffset.MinValue ? ct.UtcTicks : null;
+            probeCache[pid] = liveTicks;
+        }
+
+        return liveTicks.HasValue && liveTicks.Value == expectedCreateTimeTicks;
     }
 
     private void RemovePendingLocked(PendingCliApprovalEntry entry)
     {
         _pendingByRequestId.Remove(entry.Prompt.RequestId);
-        _pendingByProcessKey.Remove(entry.ProcessKey);
+        if (entry.ProcessKey.Pid > 4)
+        {
+            _pendingByProcessKey.Remove(entry.ProcessKey);
+        }
+
+        if (entry.ShellAgentKey is { } sk &&
+            _pendingByShellAgent.TryGetValue(sk, out var mapped) &&
+            ReferenceEquals(mapped, entry))
+        {
+            _pendingByShellAgent.Remove(sk);
+        }
+
+        foreach (int cp in entry.ChildPids)
+        {
+            if (_pendingChildPids.TryGetValue(cp, out var childMapped) && ReferenceEquals(childMapped, entry))
+            {
+                _pendingChildPids.Remove(cp);
+            }
+        }
+
+        try { entry.TimeoutCts.Cancel(); } catch { }
+        try { entry.TimeoutCts.Dispose(); } catch { }
     }
 
     private bool IsProcessOrAncestorApprovedLocked(int pid, ProcessInstanceKey selfKey)
@@ -872,7 +1785,7 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
 
             // Stop immediately at interactive shells/hosts or AegisX itself so sibling CLIs
             // spawned in the same PowerShell/CMD window never inherit another CLI's approval.
-            if (_processController.IsProtectedProcess(parentPid.Value))
+            if (IsKnownLiveShellLocked(parentPid.Value) || _processController.IsProtectedProcess(parentPid.Value))
             {
                 break;
             }
@@ -1046,11 +1959,22 @@ public sealed class CliExecutionGuardService : ICliExecutionGuardService
     }
 
     internal static string BuildPolicySwitchBlockedMessage(string agentName) =>
-        $"{agentName} was terminated by AegisX policy.";
+        $"[AegisX Guardrail] Blocked: '{agentName}' was terminated by AegisX policy.";
 
     internal static string BuildNewLaunchBlockedMessage(string agentName) =>
-        $"{agentName} is blocked by AegisX policy.";
+        $"[AegisX Guardrail] Blocked: '{agentName}' is blocked by AegisX policy.";
 
     internal static string BuildUserDeniedMessage(string agentName) =>
-        $"{agentName} was denied by user.";
+        $"[AegisX Guardrail] Blocked: '{agentName}' was denied by user.";
+
+    internal static string BuildDismissedMessage(string agentName) =>
+        $"[AegisX Guardrail] Blocked: '{agentName}' was denied because the approval notification was dismissed.";
+
+    internal static string BuildTimeoutMessage(string agentName, bool isAlreadyRunning) =>
+        isAlreadyRunning
+            ? $"[AegisX Guardrail] Blocked: '{agentName}' was stopped because the keep-running prompt timed out."
+            : $"[AegisX Guardrail] Blocked: '{agentName}' was denied because the approval request timed out (no response).";
+
+    internal static string BuildCancelledMessage(string agentName) =>
+        $"[AegisX Guardrail] Blocked: '{agentName}' launch was cancelled before approval.";
 }

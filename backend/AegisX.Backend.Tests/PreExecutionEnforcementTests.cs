@@ -52,7 +52,7 @@ public sealed class PreExecutionEnforcementTests
             store, telemetryRepo, sessionRepo, proxyRepo, proxyLifecycle, approvalQueue, broadcaster, options,
             NullLogger<WorkspacePolicyService>.Instance, cache, discovery);
 
-        var reg = await wsPolicy.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("ml-project", wsDir, "Antigravity CLI"));
+        var reg = await wsPolicy.RegisterWorkspaceAsync(new WorkspaceRegisterRequest("ml-project", wsDir, "Antigravity CLI", AttachGuard: true));
         Assert.True(reg.Ok, reg.Error);
         var wsId = reg.Workspace!.Id;
 
@@ -529,15 +529,22 @@ public sealed class PreExecutionEnforcementTests
                 }
             }));
 
+        var emptyStateDir = temp.CreateSubdirectory("empty-state");
+        var isolatedPipe = $@"\\.\pipe\aegisx-offline-{Guid.NewGuid():N}";
+
         var offlinePreInv = HookBridge::AegisX.HookBridge.HookDaemonClient.EvaluateOfflineFailClosed(
             "c-offline-preinv",
-            new HookBridge::AegisX.Daemon.Contracts.PolicyHookEvaluateRequest(100, ToolActionMapper.PreInvocationTool, "{}", wsDir, TargetPaths: [wsDir]));
+            new HookBridge::AegisX.Daemon.Contracts.PolicyHookEvaluateRequest(100, ToolActionMapper.PreInvocationTool, "{}", wsDir, TargetPaths: [wsDir]),
+            isolatedPipe,
+            emptyStateDir);
         Assert.Equal("Block", offlinePreInv.Decision);
         Assert.StartsWith("PreInvocation Terminate", offlinePreInv.TriggeredRule, StringComparison.OrdinalIgnoreCase);
 
         var offlineTool = HookBridge::AegisX.HookBridge.HookDaemonClient.EvaluateOfflineFailClosed(
             "c-offline",
-            new HookBridge::AegisX.Daemon.Contracts.PolicyHookEvaluateRequest(100, "Read", "{}", targetFile, TargetPaths: [targetFile]));
+            new HookBridge::AegisX.Daemon.Contracts.PolicyHookEvaluateRequest(100, "Read", "{}", targetFile, TargetPaths: [targetFile]),
+            isolatedPipe,
+            emptyStateDir);
         Assert.Equal("Block", offlineTool.Decision);
         Assert.StartsWith("AegisX is blocking this folder", offlineTool.Reason, StringComparison.OrdinalIgnoreCase);
     }

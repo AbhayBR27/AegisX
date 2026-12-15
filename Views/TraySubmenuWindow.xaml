@@ -1,0 +1,191 @@
+<Window
+    x:Class="AegisX.Views.TraySubmenuWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="AegisX Tray Submenu">
+
+    <Grid
+        x:Name="SubmenuRootHost"
+        Margin="0"
+        HorizontalAlignment="Stretch"
+        VerticalAlignment="Stretch"
+        Background="{ThemeResource SurfaceContainerBrush}"
+        PointerEntered="OnSubmenuRootPointerEntered"
+        PointerExited="OnSubmenuRootPointerExited"
+        PreviewKeyDown="OnRootPreviewKeyDown">
+
+        <!--  Projects Submenu (144px wide, scrollable list max 120px + pinned Add Project footer)  -->
+        <Border
+            x:Name="ProjectsSubmenuBorder"
+            Margin="0"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch"
+            Padding="3"
+            Background="{ThemeResource SurfaceContainerBrush}"
+            BorderBrush="{ThemeResource OutlineBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Visibility="Visible">
+            <Grid Background="Transparent">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <ScrollViewer
+                    x:Name="ProjectsScrollViewer"
+                    Grid.Row="0"
+                    MaxHeight="120"
+                    Background="Transparent"
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto">
+                    <StackPanel
+                        x:Name="ProjectsListPanel"
+                        Background="Transparent"
+                        Spacing="0" />
+                </ScrollViewer>
+
+                <StackPanel
+                    Grid.Row="1"
+                    Background="Transparent"
+                    Spacing="0">
+                    <Rectangle
+                        Height="1"
+                        Margin="4,2"
+                        Fill="{ThemeResource OutlineBrush}" />
+                    <Button
+                        x:Name="BtnAddProject"
+                        Click="OnAddProjectClick"
+                        Style="{StaticResource CompactTrayRowStyle}">
+                        <Grid ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon
+                                Grid.Column="0"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                FontSize="10"
+                                Foreground="{ThemeResource AegisAccentBrush}"
+                                Glyph="&#xE710;" />
+                            <TextBlock
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                FontSize="11"
+                                FontWeight="Medium"
+                                Foreground="{ThemeResource OnSurfaceBrush}"
+                                Text="Add Project"
+                                TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!--  Agents Policy Submenu (126px wide, 3 radio rows)  -->
+        <Border
+            x:Name="PolicySubmenuBorder"
+            Margin="0"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch"
+            Padding="3"
+            Background="{ThemeResource SurfaceContainerBrush}"
+            BorderBrush="{ThemeResource OutlineBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Visibility="Collapsed">
+            <StackPanel Background="Transparent" Spacing="0">
+                <Button
+                    x:Name="BtnPolicyAskUser"
+                    Click="OnSelectCliModeClick"
+                    Style="{StaticResource CompactTrayRowStyle}"
+                    Tag="AskUser">
+                    <Grid ColumnSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Ellipse
+                            x:Name="PolicyAskUserDot"
+                            Grid.Column="0"
+                            Width="6"
+                            Height="6"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Fill="Transparent"
+                            Stroke="{ThemeResource OnSurfaceVariantBrush}"
+                            StrokeThickness="1" />
+                        <TextBlock
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            FontSize="11"
+                            Foreground="{ThemeResource OnSurfaceBrush}"
+                            Text="Ask User"
+                            TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                </Button>
+
+                <Button
+                    x:Name="BtnPolicyAllow"
+                    Click="OnSelectCliModeClick"
+                    Style="{StaticResource CompactTrayRowStyle}"
+                    Tag="Allow">
+                    <Grid ColumnSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Ellipse
+                            x:Name="PolicyAllowDot"
+                            Grid.Column="0"
+                            Width="6"
+                            Height="6"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Fill="Transparent"
+                            Stroke="{ThemeResource OnSurfaceVariantBrush}"
+                            StrokeThickness="1" />
+                        <TextBlock
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            FontSize="11"
+                            Foreground="{ThemeResource OnSurfaceBrush}"
+                            Text="Allow"
+                            TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                </Button>
+
+                <Button
+                    x:Name="BtnPolicyBlock"
+                    Click="OnSelectCliModeClick"
+                    Style="{StaticResource CompactTrayRowStyle}"
+                    Tag="Block">
+                    <Grid ColumnSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Ellipse
+                            x:Name="PolicyBlockDot"
+                            Grid.Column="0"
+                            Width="6"
+                            Height="6"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Fill="Transparent"
+                            Stroke="{ThemeResource OnSurfaceVariantBrush}"
+                            StrokeThickness="1" />
+                        <TextBlock
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            FontSize="11"
+                            Foreground="{ThemeResource OnSurfaceBrush}"
+                            Text="Block"
+                            TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                </Button>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

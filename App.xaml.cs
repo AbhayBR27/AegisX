@@ -1,7 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using AegisX.Daemon.Contracts;
@@ -13,7 +18,6 @@ using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.Windows.AppLifecycle;
 using Windows.UI;
 using Windows.UI.ViewManagement;
 
@@ -31,6 +35,10 @@ public partial class App : Application
     private static UISettings? _uiSettings;
     private static TrayIconService? _trayIconService;
     private static TrayMenuWindow? _trayMenuWindow;
+    private static TrayParentGuardPopupWindow? _activeTrayParentGuardPopup;
+    private static bool _isConfirmingTrayParentGuard;
+    private static CancellationTokenSource? _activationPipeCts;
+    private static Task? _activationPipeTask;
 
     public static bool IsShuttingDown => _isShuttingDown;
 
@@ -47,22 +55,18 @@ public partial class App : Application
 
     public App()
     {
-        InitializeComponent();
+        WindowsNotificationService.EnsureProcessAppUserModelIdEarly();
         RegisterGlobalExceptionHandlers();
+        InitializeComponent();
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         try
         {
-            if (!TryAcquireSingleInstance())
-            {
-                Environment.Exit(0);
-                return;
-            }
-
             _uiDispatcher = DispatcherQueue.GetForCurrentThread();
             SaveDesktopExePathHint();
+            StartActivationPipeServer();
 
             StartupService = new StartupRegistrationService();
             StartupService.EnsureRegisteredForTaskManager();
@@ -85,6 +89,17 @@ public partial class App : Application
                     _uiDispatcher?.TryEnqueue(() =>
                         _trayMenuWindow?.UpdateLiveState(ViewModel.PipeConnected, ViewModel.CliExecutionMode));
                 }
+                else if (e.PropertyName is nameof(MainViewModel.SelectedWorkspaceGuardAttached)
+                    or nameof(MainViewModel.HasWorkspaces))
+                {
+                    _uiDispatcher?.TryEnqueue(() =>
+                        _trayMenuWindow?.UpdateWorkspaces(ViewModel.Workspaces));
+                }
+            };
+            ViewModel.Workspaces.CollectionChanged += (_, _) =>
+            {
+                _uiDispatcher?.TryEnqueue(() =>
+                    _trayMenuWindow?.UpdateWorkspaces(ViewModel.Workspaces));
             };
 
             InitializeSystemThemeListener();
@@ -101,44 +116,99 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            AegisClientLogger.Error("AppLifecycle", "Fatal error during OnLaunched.", ex);
+            AegisClientLogger.WriteCrashLog("AppLifecycle.OnLaunched", "Fatal error during OnLaunched.", ex);
             throw;
         }
     }
 
-    private static bool TryAcquireSingleInstance()
+    private static void StartActivationPipeServer()
     {
-        try
+        if (!OperatingSystem.IsWindows() || _activationPipeCts is not null)
         {
-            var instance = AppInstance.FindOrRegisterForKey(SingleInstanceKey);
-            if (!instance.IsCurrent)
-            {
-                try
-                {
-                    var currentArgs = AppInstance.GetCurrent().GetActivatedEventArgs();
-                    instance.RedirectActivationToAsync(currentArgs).AsTask().GetAwaiter().GetResult();
-                }
-                catch
-                {
-                }
-
-                return false;
-            }
-
-            instance.Activated += (_, _) =>
-            {
-                if (!_isShuttingDown)
-                {
-                    _uiDispatcher?.TryEnqueue(() => ShowOrRestoreMainWindow());
-                }
-            };
-
-            return true;
+            return;
         }
-        catch (Exception ex)
+
+        _activationPipeCts = new CancellationTokenSource();
+        var ct = _activationPipeCts.Token;
+        _activationPipeTask = Task.Run(() => RunActivationPipeLoopAsync(ct), CancellationToken.None);
+    }
+
+    private static void StopActivationPipeServer()
+    {
+        var cts = Interlocked.Exchange(ref _activationPipeCts, null);
+        if (cts is not null)
         {
-            AegisClientLogger.Warn("AppLifecycle", "Single-instance registration failed; continuing normally.", ex);
-            return true;
+            try { cts.Cancel(); } catch { }
+            try { cts.Dispose(); } catch { }
+        }
+    }
+
+    private static async Task RunActivationPipeLoopAsync(CancellationToken ct)
+    {
+        string endpoint = PipeEndpointHelper.ResolveEndpoint(Program.ActivationPipeBaseName, scopeByUserSid: true);
+        string pipeName = PipeEndpointHelper.ExtractPipeName(endpoint);
+
+        while (!ct.IsCancellationRequested && !_isShuttingDown)
+        {
+            NamedPipeServerStream? server = null;
+            try
+            {
+                var pipeSecurity = new PipeSecurity();
+                var userSid = WindowsIdentity.GetCurrent().User;
+                if (userSid is not null)
+                {
+                    pipeSecurity.AddAccessRule(new PipeAccessRule(userSid, PipeAccessRights.FullControl, AccessControlType.Allow));
+                }
+
+                server = NamedPipeServerStreamAcl.Create(
+                    pipeName,
+                    PipeDirection.In,
+                    maxNumberOfServerInstances: 4,
+                    PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous,
+                    inBufferSize: 0,
+                    outBufferSize: 0,
+                    pipeSecurity);
+
+                await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
+                using var reader = new StreamReader(server, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: false);
+                string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(line) && !_isShuttingDown)
+                {
+                    using var doc = JsonDocument.Parse(line);
+                    string command = doc.RootElement.TryGetProperty("command", out var cmdProp)
+                        ? cmdProp.GetString() ?? string.Empty
+                        : string.Empty;
+                    string argsText = doc.RootElement.TryGetProperty("args", out var argsProp)
+                        ? argsProp.GetString() ?? string.Empty
+                        : string.Empty;
+
+                    if (string.Equals(command, "toast-activate", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _uiDispatcher?.TryEnqueue(() => NotificationService?.HandleExternalActivationArgs(argsText));
+                    }
+                    else if (string.Equals(command, "show-window", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _uiDispatcher?.TryEnqueue(() => ShowOrRestoreMainWindow());
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                AegisClientLogger.Warn("AppLifecycle", "Activation pipe listener encountered a transient error.", ex);
+                try { await Task.Delay(150, ct).ConfigureAwait(false); } catch { break; }
+            }
+            finally
+            {
+                if (server is not null)
+                {
+                    try { await server.DisposeAsync().ConfigureAwait(false); } catch { }
+                }
+            }
         }
     }
 
@@ -156,15 +226,15 @@ public partial class App : Application
 
         _trayIconService = new TrayIconService(
             onDoubleClick: () => _uiDispatcher?.TryEnqueue(() => ShowOrRestoreMainWindow()),
-            onContextMenuRequested: () =>
+            onContextMenuRequested: anchor =>
             {
                 if (_uiDispatcher is not null)
                 {
-                    _uiDispatcher.TryEnqueue(ShowTrayContextMenu);
+                    _uiDispatcher.TryEnqueue(() => ShowTrayContextMenu(anchor));
                 }
                 else
                 {
-                    ShowTrayContextMenu();
+                    ShowTrayContextMenu(anchor);
                 }
             });
         _trayIconService.Initialize("AegisX — Developer Security Console");
@@ -175,6 +245,56 @@ public partial class App : Application
         var window = new TrayMenuWindow(
             onOpenApp: () => ShowOrRestoreMainWindow(),
             onOpenSettings: () => ShowOrRestoreMainWindow(NavSection.Settings),
+            onAddProject: () => ShowOrRestoreMainWindow(NavSection.ProjectsRules, openAddProjectDialog: true),
+            onToggleWorkspaceGuard: async (workspace, enabled) =>
+            {
+                if (!enabled)
+                {
+                    var ancestors = ViewModel.GetActiveGuardingAncestors(workspace);
+                    if (ancestors.Count > 0)
+                    {
+                        if (_isConfirmingTrayParentGuard)
+                        {
+                            return;
+                        }
+
+                        _isConfirmingTrayParentGuard = true;
+                        try
+                        {
+                            _trayMenuWindow?.HideMenu();
+                            bool confirmed = await TrayParentGuardPopupWindow.ShowConfirmAsync(
+                                workspace,
+                                ancestors,
+                                ViewModel.AppTheme,
+                                popup => _activeTrayParentGuardPopup = popup).ConfigureAwait(true);
+                            if (!confirmed)
+                            {
+                                return;
+                            }
+
+                            var (confirmOk, confirmErr) = await ViewModel.SetWorkspaceGuardAttachedAsync(
+                                workspace,
+                                attached: false,
+                                disableGuardingAncestors: true).ConfigureAwait(true);
+                            if (!confirmOk && !string.IsNullOrWhiteSpace(confirmErr))
+                            {
+                                ViewModel.ReportNonFatalError(confirmErr);
+                            }
+                        }
+                        finally
+                        {
+                            _isConfirmingTrayParentGuard = false;
+                        }
+                        return;
+                    }
+                }
+
+                var (ok, err) = await ViewModel.ToggleWorkspaceGuardAsync(workspace, enabled).ConfigureAwait(true);
+                if (!ok && !string.IsNullOrWhiteSpace(err))
+                {
+                    ViewModel.ReportNonFatalError(err);
+                }
+            },
             onSetCliMode: async mode =>
             {
                 var (ok, err) = await ViewModel.SetCliExecutionModeAsync(mode).ConfigureAwait(true);
@@ -185,12 +305,12 @@ public partial class App : Application
             },
             onExitApp: ShutdownApplicationAsync);
 
-        window.Prewarm(ViewModel.AppTheme, ViewModel.PipeConnected, ViewModel.CliExecutionMode);
+        window.Prewarm(ViewModel.AppTheme, ViewModel.PipeConnected, ViewModel.CliExecutionMode, ViewModel.Workspaces);
         _trayMenuWindow = window;
         return window;
     }
 
-    private static void ShowTrayContextMenu()
+    private static void ShowTrayContextMenu(TrayMenuAnchor anchor)
     {
         if (_isShuttingDown || ViewModel is null)
         {
@@ -199,7 +319,7 @@ public partial class App : Application
 
         if (_uiDispatcher is not null && !_uiDispatcher.HasThreadAccess)
         {
-            _uiDispatcher.TryEnqueue(ShowTrayContextMenu);
+            _uiDispatcher.TryEnqueue(() => ShowTrayContextMenu(anchor));
             return;
         }
 
@@ -210,7 +330,12 @@ public partial class App : Application
                 CreateAndPrewarmTrayMenuWindow();
             }
 
-            _trayMenuWindow!.ShowAtCursor(ViewModel.AppTheme, ViewModel.PipeConnected, ViewModel.CliExecutionMode);
+            _trayMenuWindow!.ShowNearTrayAnchor(
+                anchor,
+                ViewModel.AppTheme,
+                ViewModel.PipeConnected,
+                ViewModel.CliExecutionMode,
+                ViewModel.Workspaces);
         }
         catch (Exception ex)
         {
@@ -218,7 +343,12 @@ public partial class App : Application
             try
             {
                 var rebuilt = CreateAndPrewarmTrayMenuWindow();
-                rebuilt.ShowAtCursor(ViewModel.AppTheme, ViewModel.PipeConnected, ViewModel.CliExecutionMode);
+                rebuilt.ShowNearTrayAnchor(
+                    anchor,
+                    ViewModel.AppTheme,
+                    ViewModel.PipeConnected,
+                    ViewModel.CliExecutionMode,
+                    ViewModel.Workspaces);
             }
             catch (Exception retryEx)
             {
@@ -227,7 +357,7 @@ public partial class App : Application
         }
     }
 
-    public static void ShowOrRestoreMainWindow(NavSection? navigateTo = null)
+    public static void ShowOrRestoreMainWindow(NavSection? navigateTo = null, bool openAddProjectDialog = false)
     {
         if (_isShuttingDown || ViewModel is null)
         {
@@ -249,8 +379,19 @@ public partial class App : Application
         {
             MainWindowInstance.NavigateTo(navigateTo.Value);
         }
+        else if (openAddProjectDialog)
+        {
+            MainWindowInstance.NavigateTo(NavSection.ProjectsRules);
+        }
 
         MainWindowInstance.BringToForeground();
+
+        if (openAddProjectDialog)
+        {
+            MainWindowInstance.RequestOpenAddProjectDialog();
+        }
+
+        _ = ViewModel.RefreshAfterTrayRestoreAsync();
     }
 
     public static void RefreshTrayMenuTheme()
@@ -300,52 +441,105 @@ public partial class App : Application
 
         _isShuttingDown = true;
 
-        try
-        {
-            _trayMenuWindow?.HideMenu();
-        }
-        catch
-        {
-        }
-
-        try
-        {
-            if (PipeClient is not null)
-            {
-                await PipeClient.DisableForShutdownAsync().ConfigureAwait(false);
-            }
-            else
-            {
-                DaemonLifecycle?.DisableAutoRestart();
-            }
-        }
-        catch (Exception ex)
-        {
-            AegisClientLogger.Warn("AppLifecycle", "Error disabling pipe reconnect during shutdown.", ex);
-        }
-
-        try
-        {
-            if (DaemonLifecycle is not null)
-            {
-                await DaemonLifecycle.ShutdownAllSessionDaemonsAsync(PipeClient).ConfigureAwait(false);
-            }
-        }
-        catch (Exception ex)
-        {
-            AegisClientLogger.Warn("AppLifecycle", "Error shutting down session daemons during exit.", ex);
-        }
-
-        void CompleteUiTeardown()
+        void HideAllVisualsSynchronously()
         {
             try
             {
+                NotificationService?.ShutdownAndClearAll();
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                StopActivationPipeServer();
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                _activeTrayParentGuardPopup?.CloseFromShutdown();
+                _activeTrayParentGuardPopup = null;
+                _trayMenuWindow?.HideMenu();
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                _trayIconService?.RemoveIconImmediately();
                 _trayIconService?.Dispose();
                 _trayIconService = null;
             }
             catch
             {
             }
+
+            try
+            {
+                MainWindowInstance?.AppWindow?.Hide();
+            }
+            catch
+            {
+            }
+        }
+
+        // Step 1: Instantly vanish tray submenu, tray menu, tray icon, and main window before any await.
+        if (_uiDispatcher is null || _uiDispatcher.HasThreadAccess)
+        {
+            HideAllVisualsSynchronously();
+        }
+        else
+        {
+            _uiDispatcher.TryEnqueue(HideAllVisualsSynchronously);
+        }
+
+        try
+        {
+            PipeClient?.PrepareForShutdown();
+            DaemonLifecycle?.DisableAutoRestart();
+        }
+        catch (Exception ex)
+        {
+            AegisClientLogger.Warn("AppLifecycle", "Error preparing pipe/lifecycle for shutdown.", ex);
+        }
+
+        // Step 2: Run daemon/shutdown IPC (1500ms cap) + NTFS teardown + pipe cleanup off the UI thread.
+        await Task.Run(async () =>
+        {
+            try
+            {
+                if (DaemonLifecycle is not null)
+                {
+                    await DaemonLifecycle.ShutdownAllSessionDaemonsAsync(PipeClient).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                AegisClientLogger.Warn("AppLifecycle", "Error shutting down session daemons during exit.", ex);
+            }
+
+            try
+            {
+                if (PipeClient is not null)
+                {
+                    await Task.WhenAny(PipeClient.DisableForShutdownAsync(), Task.Delay(350)).ConfigureAwait(false);
+                    await Task.WhenAny(PipeClient.DisposeAsync().AsTask(), Task.Delay(350)).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                AegisClientLogger.Warn("AppLifecycle", "Error closing pipe client during shutdown.", ex);
+            }
+        }).ConfigureAwait(false);
+
+        void CompleteFinalExit()
+        {
+            HideAllVisualsSynchronously();
 
             try
             {
@@ -376,18 +570,6 @@ public partial class App : Application
 
             try
             {
-                if (PipeClient is not null)
-                {
-                    Task.Run(async () => await PipeClient.DisposeAsync().ConfigureAwait(false))
-                        .Wait(TimeSpan.FromMilliseconds(600));
-                }
-            }
-            catch
-            {
-            }
-
-            try
-            {
                 DaemonLifecycle?.Dispose();
             }
             catch
@@ -410,26 +592,31 @@ public partial class App : Application
             {
             }
 
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(350).ConfigureAwait(false);
-                Environment.Exit(0);
-            });
+            Program.ReleaseSingleInstanceMutex();
+            Environment.Exit(0);
         }
 
         if (_uiDispatcher is not null && !_uiDispatcher.HasThreadAccess)
         {
             var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _uiDispatcher.TryEnqueue(() =>
+            if (!_uiDispatcher.TryEnqueue(() =>
             {
-                try { CompleteUiTeardown(); }
+                try { CompleteFinalExit(); }
                 finally { done.TrySetResult(true); }
-            });
-            await Task.WhenAny(done.Task, Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(false);
+            }))
+            {
+                Program.ReleaseSingleInstanceMutex();
+                Environment.Exit(0);
+                return;
+            }
+
+            await Task.WhenAny(done.Task, Task.Delay(500)).ConfigureAwait(false);
+            Program.ReleaseSingleInstanceMutex();
+            Environment.Exit(0);
         }
         else
         {
-            CompleteUiTeardown();
+            CompleteFinalExit();
         }
     }
 
@@ -441,9 +628,25 @@ public partial class App : Application
         }
 
         _isShuttingDown = true;
+        try { NotificationService?.ShutdownAndClearAll(); } catch { }
+        try { StopActivationPipeServer(); } catch { }
         try { _trayIconService?.Dispose(); _trayIconService = null; } catch { }
         try { _trayMenuWindow?.DestroyForShutdown(); _trayMenuWindow = null; } catch { }
         try { ViewModel?.Shutdown(); } catch { }
+
+        try
+        {
+            PipeClient?.PrepareForShutdown();
+            DaemonLifecycle?.DisableAutoRestart();
+            if (DaemonLifecycle is not null)
+            {
+                Task.Run(async () => await DaemonLifecycle.ShutdownAllSessionDaemonsAsync(PipeClient).ConfigureAwait(false))
+                    .Wait(TimeSpan.FromMilliseconds(2200));
+            }
+        }
+        catch
+        {
+        }
 
         try
         {
@@ -459,7 +662,6 @@ public partial class App : Application
 
         try
         {
-            DaemonLifecycle?.DisableAutoRestart();
             DaemonLifecycle?.ShutdownOwnedDaemon();
             DaemonLifecycle?.Dispose();
         }
@@ -626,9 +828,13 @@ public partial class App : Application
     private void OnAppUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
     {
         var ex = e.Exception;
-        AegisClientLogger.Error("GlobalUI", $"Unhandled UI exception: {e.Message}", ex);
+        AegisClientLogger.WriteCrashLog("GlobalUI.UnhandledException", $"Unhandled UI exception: {e.Message}", ex);
 
-        if (ex is OutOfMemoryException or StackOverflowException or AccessViolationException)
+        bool isFatalStartupOrCorruption =
+            ex is OutOfMemoryException or StackOverflowException or AccessViolationException ||
+            ViewModel is null;
+
+        if (isFatalStartupOrCorruption)
         {
             ShutdownBackendSync();
             return;
@@ -646,17 +852,15 @@ public partial class App : Application
 
     private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
     {
-        AegisClientLogger.Warn("GlobalAsync", "Observed unobserved background task exception.", e.Exception);
+        AegisClientLogger.WriteCrashLog("TaskScheduler.UnobservedTaskException", "Observed unobserved background task exception.", e.Exception);
         e.SetObserved();
     }
 
     private static void OnDomainUnhandledException(object sender, System.UnhandledExceptionEventArgs e)
     {
         var ex = e.ExceptionObject as Exception;
-        AegisClientLogger.Error(
-            "AppDomain",
-            $"Unhandled AppDomain exception (IsTerminating={e.IsTerminating}).",
-            ex);
+        var summary = $"Unhandled AppDomain exception (IsTerminating={e.IsTerminating}, ExceptionObject={e.ExceptionObject?.GetType().FullName ?? "null"}).";
+        AegisClientLogger.WriteCrashLog("AppDomain.UnhandledException", summary, ex);
 
         if (e.IsTerminating)
         {

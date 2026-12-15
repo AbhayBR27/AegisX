@@ -17,6 +17,7 @@ public sealed class NamedPipeIpcServerWorker : BackgroundService
     private readonly IpcRequestRouter _router;
     private readonly IIpcSubscriberRegistry _subscriberRegistry;
     private readonly NamedPipeOptions _pipeOptions;
+    private readonly IPipeCallerVerifier _callerVerifier;
     private readonly ILogger<NamedPipeIpcServerWorker> _logger;
 
     public NamedPipeIpcServerWorker(
@@ -24,7 +25,8 @@ public sealed class NamedPipeIpcServerWorker : BackgroundService
         IpcRequestRouter router,
         IIpcSubscriberRegistry subscriberRegistry,
         IOptions<AegisOptions> options,
-        ILogger<NamedPipeIpcServerWorker> logger)
+        ILogger<NamedPipeIpcServerWorker> logger,
+        IPipeCallerVerifier? callerVerifier = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _pipeSecurityFactory = pipeSecurityFactory ?? throw new ArgumentNullException(nameof(pipeSecurityFactory));
@@ -32,6 +34,7 @@ public sealed class NamedPipeIpcServerWorker : BackgroundService
         _subscriberRegistry = subscriberRegistry ?? throw new ArgumentNullException(nameof(subscriberRegistry));
         _pipeOptions = options.Value.NamedPipe;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _callerVerifier = callerVerifier ?? new NamedPipeCallerVerifier();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -132,11 +135,41 @@ public sealed class NamedPipeIpcServerWorker : BackgroundService
         NamedPipeServerStream serverStream,
         CancellationToken stoppingToken)
     {
+        PipeCallerIdentity caller;
+        try
+        {
+            caller = _callerVerifier.VerifyClient(serverStream.SafePipeHandle);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "IPC caller verification threw unexpectedly on {ConnectionId}; rejecting connection.", connectionId);
+            caller = new PipeCallerIdentity(0, DateTimeOffset.MinValue, string.Empty, string.Empty, false, PipeCallerTrustLevel.Untrusted, "Caller verification exception.");
+        }
+
         await using var pipeStream = new NdjsonPipeStream(serverStream, leaveOpen: false);
         using var connectionCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var inFlightRequests = new ConcurrentDictionary<Task, byte>();
 
-        _logger.LogDebug("Accepted Named Pipe client connection {ConnectionId}.", connectionId);
+        if (caller.TrustLevel == PipeCallerTrustLevel.Untrusted)
+        {
+            _logger.LogWarning(
+                "Rejected untrusted Named Pipe caller {ConnectionId}: PID={Pid}, Executable='{Exe}', RestrictedToken={Restricted}, Reason='{Reason}'.",
+                connectionId,
+                caller.Pid,
+                caller.ExecutablePath,
+                caller.IsRestrictedToken,
+                caller.Reason);
+
+            await RejectUntrustedCallerAsync(connectionId, pipeStream, caller, connectionCts.Token).ConfigureAwait(false);
+            return;
+        }
+
+        _logger.LogDebug(
+            "Accepted Named Pipe client connection {ConnectionId} (PID={Pid}, Executable='{Exe}', Trust={Trust}).",
+            connectionId,
+            caller.Pid,
+            caller.ExecutableName,
+            caller.TrustLevel);
 
         try
         {
@@ -167,7 +200,7 @@ public sealed class NamedPipeIpcServerWorker : BackgroundService
                     break;
                 }
 
-                var requestTask = DispatchEnvelopeAsync(connectionId, pipeStream, envelope, connectionCts.Token);
+                var requestTask = DispatchEnvelopeAsync(connectionId, pipeStream, envelope, caller.TrustLevel, connectionCts.Token);
                 inFlightRequests[requestTask] = 0;
                 _ = requestTask.ContinueWith(
                     t => inFlightRequests.TryRemove(t, out _),
@@ -204,15 +237,62 @@ public sealed class NamedPipeIpcServerWorker : BackgroundService
         }
     }
 
-    private async Task DispatchEnvelopeAsync(
+    private async Task RejectUntrustedCallerAsync(
         string connectionId,
         NdjsonPipeStream pipeStream,
-        IpcEnvelope request,
+        PipeCallerIdentity caller,
         CancellationToken ct)
     {
         try
         {
-            var reply = await _router.RouteAsync(connectionId, pipeStream, request, ct).ConfigureAwait(false);
+            string replyId = "handshake";
+            using var peekCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            peekCts.CancelAfter(TimeSpan.FromMilliseconds(150));
+
+            try
+            {
+                var firstFrame = await pipeStream.ReadEnvelopeAsync(peekCts.Token).ConfigureAwait(false);
+                if (firstFrame is not null && !string.IsNullOrWhiteSpace(firstFrame.Id))
+                {
+                    replyId = firstFrame.Id;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Client waited without writing; send handshake UnauthorizedCaller frame.
+            }
+            catch (Exception)
+            {
+                // Ignore read issues before sending UnauthorizedCaller response if stream is still writable.
+            }
+
+            var message = string.IsNullOrWhiteSpace(caller.ExecutableName)
+                ? $"UnauthorizedCaller: process PID {caller.Pid} is not authorized to access AegisX IPC."
+                : $"UnauthorizedCaller: '{caller.ExecutableName}' (PID {caller.Pid}) is not authorized to access AegisX IPC.";
+
+            var denyEnvelope = IpcEnvelope.CreateReply(
+                replyId,
+                IpcMessageTypes.Ack,
+                new IpcAckResponse(false, message));
+
+            await pipeStream.WriteEnvelopeAsync(denyEnvelope, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Untrusted pipe caller {ConnectionId} disconnected before UnauthorizedCaller frame completed.", connectionId);
+        }
+    }
+
+    private async Task DispatchEnvelopeAsync(
+        string connectionId,
+        NdjsonPipeStream pipeStream,
+        IpcEnvelope request,
+        PipeCallerTrustLevel callerTrustLevel,
+        CancellationToken ct)
+    {
+        try
+        {
+            var reply = await _router.RouteAsync(connectionId, pipeStream, request, callerTrustLevel, ct).ConfigureAwait(false);
             await pipeStream.WriteEnvelopeAsync(reply, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

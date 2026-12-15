@@ -1,160 +1,161 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using AegisX.Daemon.Contracts;
+using AegisX.Helpers;
+using AegisX.Models;
 using AegisX.Services;
+using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.Graphics;
 using Windows.System;
-using WinRT.Interop;
+using Windows.UI;
 
 namespace AegisX.Views;
 
+/// <summary>
+/// Compact, pre-warmed WinUI 3 primary tray menu (148px) with right-opening
+/// companion submenus (<see cref="TraySubmenuWindow"/>), 4-edge taskbar &amp; overflow anchoring,
+/// Auto-Hide taskbar immunity, and 0ms <c>WH_MOUSE_LL</c> outside-click dismissal.
+/// </summary>
 public sealed partial class TrayMenuWindow : Window
 {
-    private const int GwlExStyle = -20;
-    private const int GwlpWndProc = -4;
-    private const nint WsExToolWindow = 0x00000080;
-    private const nint WsExAppWindow = 0x00040000;
-    private const uint SwpNoSize = 0x0001;
-    private const uint SwpNoMove = 0x0002;
-    private const uint SwpNoActivate = 0x0010;
-    private const uint SwpFrameChanged = 0x0020;
-    private const uint SwpShowWindow = 0x0040;
-    private static readonly nint HwndTopMost = -1;
-    private const long OpeningDeactivateGraceMs = 150;
-
-    private const uint WmActivate = 0x0006;
-    private const uint WmMouseActivate = 0x0021;
-    private static readonly nint MaNoActivate = 3;
-    private const int WhKeyboardLl = 13;
-    private const int WhMouseLl = 14;
-    private const uint WmKeyDown = 0x0100;
-    private const uint WmSysKeyDown = 0x0104;
-    private const uint WmLButtonDown = 0x0201;
-    private const uint WmRButtonDown = 0x0204;
-    private const uint WmMButtonDown = 0x0207;
-    private const uint WmXButtonDown = 0x020B;
-    private const uint VkTab = 0x09;
-    private const uint VkEscape = 0x1B;
-    private const uint VkLWin = 0x5B;
-    private const uint VkRWin = 0x5C;
-    private const uint LlkHfAltDown = 0x20;
-    private const uint MonitorDefaultToNearest = 0x00000002;
-
-    private const int DwmUseImmersiveDarkModeAttr = 20;
-    private const int DwmWindowCornerPreferenceAttr = 33;
-    private const int DwmBorderColorAttr = 34;
-    private const int DwmWindowCornerRound = 2;
-    private const int DwmColorDefault = unchecked((int)0xFFFFFFFF);
-
-    private delegate nint WndProcDelegate(nint hWnd, uint msg, nuint wParam, nint lParam);
-    private delegate nint LowLevelHookProc(int nCode, nuint wParam, nint lParam);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct POINT
-    {
-        public int X;
-        public int Y;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MSLLHOOKSTRUCT
-    {
-        public POINT pt;
-        public uint mouseData;
-        public uint flags;
-        public uint time;
-        public nuint dwExtraInfo;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct KBDLLHOOKSTRUCT
-    {
-        public uint vkCode;
-        public uint scanCode;
-        public uint flags;
-        public uint time;
-        public nuint dwExtraInfo;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RECT
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct MONITORINFO
-    {
-        public uint cbSize;
-        public RECT rcMonitor;
-        public RECT rcWork;
-        public uint dwFlags;
-    }
+    private const int MainWidthDip = 148;
+    private const int SubmenuGapDip = 3;
+    private const int AnchorGapDip = 6;
+    private const int EdgeMarginDip = 6;
+    private const long OpenGraceMs = 150;
+    private const int HoverOpenDelayNormalMs = 75;
+    private const int HoverOpenDelayDiagonalMs = 180;
+    private const int HoverCloseDelayRowMs = 120;
+    private const int HoverCloseDelayBridgeMs = 200;
+    private const uint WmEraseBkgnd = 0x0014;
+    private const uint WmNcCalcSize = 0x0083;
+    private const uint SwpNoZOrder = 0x0004;
+    private const int GwlStyle = -16;
+    private const nint WsThickFrame = 0x00040000;
+    private const nint WsDlgFrame = 0x00400000;
+    private const nint WsBorder = 0x00800000;
+    private const nint WsCaption = 0x00C00000;
+    private const nint WsExDlgModalFrame = 0x00000001;
+    private const nint WsExWindowEdge = 0x00000100;
+    private const nint WsExClientEdge = 0x00000200;
+    private const int DwmwaCloak = 13;
+    private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwaBorderColor = 34;
+    private const int DwmwcpRound = 2;
+    private const int DwmwaColorNone = unchecked((int)0xFFFFFFFEu);
+    private const uint SurfaceColorRefDark = 0x00252B24u;
+    private const uint SurfaceColorRefLight = 0x00FFFFFFu;
+    private static readonly Color OutlineColorDark = Color.FromArgb(0xFF, 0x37, 0x41, 0x38);
+    private static readonly Color OutlineColorLight = Color.FromArgb(0xFF, 0xDD, 0xE3, 0xD9);
+    private static readonly Color SurfaceColorDark = Color.FromArgb(0xFF, 0x24, 0x2B, 0x25);
+    private static readonly Color SurfaceColorLight = Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF);
 
     private readonly Action _onOpenApp;
     private readonly Action _onOpenSettings;
+    private readonly Action _onAddProject;
+    private readonly Func<ProjectWorkspace, bool, Task> _onToggleWorkspaceGuard;
     private readonly Func<CliExecutionMode, Task> _onSetCliMode;
     private readonly Func<Task> _onExitApp;
+    private readonly TraySubmenuWindow _submenuWindow;
 
-    private WndProcDelegate? _subclassProc;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _submenuOpenTimer;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _submenuCloseTimer;
+    private TraySubmenuKind _pendingSubmenuKind = TraySubmenuKind.None;
+    private bool _closeOnlyWhenOutsideAll = true;
+    private TrayWin32Interop.POINT? _prevCursorPos;
+    private TrayWin32Interop.POINT? _lastCursorPos;
+
+    private TrayWin32Interop.WndProcDelegate? _subclassProc;
     private nint _prevWndProc;
-    private LowLevelHookProc? _mouseHookProc;
+    private TrayWin32Interop.LowLevelHookProc? _mouseHookProc;
     private nint _mouseHookHandle;
-    private LowLevelHookProc? _keyboardHookProc;
+    private TrayWin32Interop.LowLevelHookProc? _keyboardHookProc;
     private nint _keyboardHookHandle;
     private nint _hwnd;
 
     private bool _daemonConnected;
     private CliExecutionMode _cliMode = CliExecutionMode.Allow;
     private ElementTheme _currentTheme = ElementTheme.Light;
-    private long _suppressDeactivateUntilTick;
-    private POINT _lastCursor;
-    private bool _isPolicyDropdownExpanded;
+    private bool _isDarkMode;
+    private bool? _lastAppliedDarkMode;
+    private bool? _lastAppliedTransparency;
+    private int _showGeneration;
+    private EventHandler<object>? _uncloakRenderingHandler;
+    private IReadOnlyList<ProjectWorkspace> _workspaces = Array.Empty<ProjectWorkspace>();
+    private TraySubmenuKind _activeSubmenu = TraySubmenuKind.None;
+
+    private long _openedAtTick;
+    private PointInt32 _basePrimaryPos;
+    private SizeInt32 _primarySizePx = new(MainWidthDip, 136);
+    private TrayWin32Interop.RECT _lastWorkArea = new() { Left = 0, Top = 0, Right = 1920, Bottom = 1040 };
     private bool _disposed;
 
     public bool IsDisposed => _disposed;
 
-    private bool IsWithinDeactivateGrace => Environment.TickCount64 < _suppressDeactivateUntilTick;
+    private bool IsWithinOpenGrace => Environment.TickCount64 - _openedAtTick < OpenGraceMs;
 
     public TrayMenuWindow(
         Action onOpenApp,
         Action onOpenSettings,
+        Action onAddProject,
+        Func<ProjectWorkspace, bool, Task> onToggleWorkspaceGuard,
         Func<CliExecutionMode, Task> onSetCliMode,
         Func<Task> onExitApp)
     {
         _onOpenApp = onOpenApp ?? throw new ArgumentNullException(nameof(onOpenApp));
         _onOpenSettings = onOpenSettings ?? throw new ArgumentNullException(nameof(onOpenSettings));
+        _onAddProject = onAddProject ?? throw new ArgumentNullException(nameof(onAddProject));
+        _onToggleWorkspaceGuard = onToggleWorkspaceGuard ?? throw new ArgumentNullException(nameof(onToggleWorkspaceGuard));
         _onSetCliMode = onSetCliMode ?? throw new ArgumentNullException(nameof(onSetCliMode));
         _onExitApp = onExitApp ?? throw new ArgumentNullException(nameof(onExitApp));
 
         InitializeComponent();
-        ConfigureBorderlessChrome();
+        TrayWin32Interop.ConfigureBorderlessToolWindow(this, PrimaryMenuBorder, "TrayMenu", out _hwnd);
         AttachSubclassHook();
+        StripNonClientStylesOnce();
+        SetCloak(true);
+
+        _submenuWindow = new TraySubmenuWindow(
+            onToggleWorkspaceGuard: _onToggleWorkspaceGuard,
+            onAddProject: _onAddProject,
+            onSelectCliMode: _onSetCliMode,
+            onRequestCloseAll: HideMenu,
+            onPointerEntered: OnSubmenuWindowPointerEntered,
+            onPointerExited: OnSubmenuWindowPointerExited);
+
+        InitializeHoverTimers();
+        ApplyTheme(App.EffectiveTheme);
 
         AppWindow.Closing += OnAppWindowClosing;
         Activated += OnWindowActivated;
         Closed += (_, _) =>
         {
             _disposed = true;
+            unchecked { _showGeneration++; }
+            DetachPendingUncloak();
+            DisposeHoverTimers();
             AppWindow.Closing -= OnAppWindowClosing;
             Activated -= OnWindowActivated;
             UnhookInputHooks();
             UnhookSubclass();
+            _submenuWindow.DestroyForShutdown();
         };
     }
 
-    public void Prewarm(ElementTheme theme, bool daemonConnected, CliExecutionMode cliMode)
+    public void Prewarm(
+        ElementTheme theme,
+        bool daemonConnected,
+        CliExecutionMode cliMode,
+        IReadOnlyList<ProjectWorkspace> workspaces)
     {
         if (_disposed)
         {
@@ -163,11 +164,15 @@ public sealed partial class TrayMenuWindow : Window
 
         try
         {
+            _workspaces = workspaces ?? Array.Empty<ProjectWorkspace>();
+            SetCloak(true);
             UpdateLiveState(daemonConnected, cliMode);
             ApplyTheme(theme);
-            RootContainer.UpdateLayout();
-            AppWindow.MoveAndResize(new RectInt32(-32000, -32000, 288, 220));
+            RootHost.UpdateLayout();
+            AppWindow.MoveAndResize(new RectInt32(-32000, -32000, MainWidthDip, 140));
             AppWindow.Hide();
+
+            _submenuWindow.Prewarm(theme, _workspaces, cliMode);
         }
         catch (Exception ex)
         {
@@ -175,48 +180,68 @@ public sealed partial class TrayMenuWindow : Window
         }
     }
 
-    public void ShowAtCursor(ElementTheme theme, bool daemonConnected, CliExecutionMode cliMode)
+    public void ShowNearTrayAnchor(
+        TrayMenuAnchor anchor,
+        ElementTheme theme,
+        bool daemonConnected,
+        CliExecutionMode cliMode,
+        IReadOnlyList<ProjectWorkspace> workspaces)
     {
         if (_disposed)
         {
             return;
         }
 
-        _suppressDeactivateUntilTick = Environment.TickCount64 + OpeningDeactivateGraceMs;
+        _openedAtTick = Environment.TickCount64;
+        int showGen = unchecked(++_showGeneration);
+        DetachPendingUncloak();
+        StopHoverTimers();
+        _prevCursorPos = null;
+        _lastCursorPos = null;
 
         try
         {
-            SetPolicyDropdownExpanded(false);
+            _workspaces = workspaces ?? Array.Empty<ProjectWorkspace>();
+            SetCloak(true);
+            HideSubmenuCore();
             UpdateLiveState(daemonConnected, cliMode);
             ApplyTheme(theme);
 
-            if (!GetCursorPos(out var cursor))
+            var cursor = new TrayWin32Interop.POINT { X = anchor.CursorPos.X, Y = anchor.CursorPos.Y };
+            if (cursor.X == 0 && cursor.Y == 0 && TrayWin32Interop.GetCursorPos(out var liveCursor))
             {
-                cursor = new POINT { X = 0, Y = 0 };
+                cursor = liveCursor;
             }
+            _lastCursorPos = cursor;
 
-            _lastCursor = cursor;
-            PositionNearCursor(cursor);
+            PositionPrimaryNearAnchor(anchor.IconRect, cursor);
 
-            // Show without activating or calling SetForegroundWindow so Explorer keeps the system tray
-            // (and overflow flyout) open until the user clicks elsewhere.
+            // Show without activating so Explorer keeps the system tray and Overflow (^) flyout open.
             AppWindow.Show(false);
             if (_hwnd != nint.Zero)
             {
-                _ = SetWindowPos(_hwnd, HwndTopMost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpShowWindow);
+                _ = TrayWin32Interop.SetWindowPos(
+                    _hwnd,
+                    TrayWin32Interop.HwndTopMost,
+                    0, 0, 0, 0,
+                    TrayWin32Interop.SwpNoMove | TrayWin32Interop.SwpNoSize | TrayWin32Interop.SwpNoActivate | TrayWin32Interop.SwpShowWindow);
             }
 
-            _suppressDeactivateUntilTick = Environment.TickCount64 + OpeningDeactivateGraceMs;
+            ScheduleAtomicUncloak(showGen);
+            _openedAtTick = Environment.TickCount64;
             InstallInputHooks();
         }
         catch (Exception ex)
         {
-            AegisClientLogger.Warn("TrayMenu", "Failed to show WinUI 3 tray menu.", ex);
+            AegisClientLogger.Warn("TrayMenu", "Failed to show compact WinUI 3 tray menu.", ex);
         }
     }
 
     public void HideMenu()
     {
+        unchecked { _showGeneration++; }
+        DetachPendingUncloak();
+        StopHoverTimers();
         UnhookInputHooks();
 
         if (_disposed)
@@ -224,22 +249,16 @@ public sealed partial class TrayMenuWindow : Window
             return;
         }
 
-        SetPolicyDropdownExpanded(false);
+        HideSubmenuCore();
 
         try
         {
+            SetCloak(true);
             AppWindow.Hide();
         }
         catch
         {
         }
-    }
-
-    private void SetPolicyDropdownExpanded(bool expanded)
-    {
-        _isPolicyDropdownExpanded = expanded;
-        CliModeOptionsPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-        CliModeChevron.Glyph = expanded ? "\uE70E" : "\uE70D";
     }
 
     public void DestroyForShutdown()
@@ -251,8 +270,10 @@ public sealed partial class TrayMenuWindow : Window
 
         _disposed = true;
         HideMenu();
+        DisposeHoverTimers();
         UnhookInputHooks();
         UnhookSubclass();
+        _submenuWindow.DestroyForShutdown();
         try
         {
             Close();
@@ -269,30 +290,198 @@ public sealed partial class TrayMenuWindow : Window
             return;
         }
 
-        _currentTheme = theme;
-        RootContainer.RequestedTheme = theme;
-
         bool isDark = App.IsEffectivelyDark(theme);
-        if (_hwnd != nint.Zero)
+        bool themeOrModeChanged = _lastAppliedDarkMode != isDark || _lastAppliedTransparency != false;
+
+        _currentTheme = theme;
+        _isDarkMode = isDark;
+
+        if (!themeOrModeChanged)
         {
-            try
-            {
-                int darkValue = isDark ? 1 : 0;
-                _ = DwmSetWindowAttribute(_hwnd, DwmUseImmersiveDarkModeAttr, ref darkValue, sizeof(int));
-            }
-            catch (Exception ex)
-            {
-                AegisClientLogger.Warn("TrayMenu", "DwmSetWindowAttribute(DarkMode) failed.", ex);
-            }
+            _submenuWindow?.ApplyTheme(theme);
+            return;
         }
+
+        RootHost.RequestedTheme = isDark ? ElementTheme.Dark : ElementTheme.Light;
 
         if (SystemBackdrop is not null)
         {
             SystemBackdrop = null;
         }
 
-        MenuCardBorder.Background = App.GetThemeBrush("SurfaceContainerBrush");
+        var surfaceBrush = ResolveThemeBrush(isDark, "SurfaceContainerBrush", isDark ? SurfaceColorDark : SurfaceColorLight);
+        var outlineBrush = ResolveThemeBrush(isDark, "OutlineBrush", isDark ? OutlineColorDark : OutlineColorLight);
+        RootHost.Background = surfaceBrush;
+        PrimaryMenuBorder.Background = surfaceBrush;
+        PrimaryMenuBorder.BorderBrush = outlineBrush;
+
+        ApplyCrispDwmChrome(isDark, outlineBrush);
+        _lastAppliedDarkMode = isDark;
+        _lastAppliedTransparency = false;
+
         UpdateLiveState(_daemonConnected, _cliMode);
+        UpdateParentHighlight();
+        _submenuWindow?.ApplyTheme(theme);
+    }
+
+    private void StripNonClientStylesOnce()
+    {
+        if (_hwnd == nint.Zero)
+        {
+            return;
+        }
+
+        nint style = TrayWin32Interop.GetWindowLongPtrW(_hwnd, GwlStyle);
+        style &= ~(WsCaption | WsThickFrame | WsBorder | WsDlgFrame);
+        _ = TrayWin32Interop.SetWindowLongPtrW(_hwnd, GwlStyle, style);
+
+        nint exStyle = TrayWin32Interop.GetWindowLongPtrW(_hwnd, TrayWin32Interop.GwlExStyle);
+        exStyle &= ~(WsExDlgModalFrame | WsExWindowEdge | WsExClientEdge | TrayWin32Interop.WsExAppWindow);
+        exStyle |= TrayWin32Interop.WsExToolWindow | TrayWin32Interop.WsExNoActivate;
+        _ = TrayWin32Interop.SetWindowLongPtrW(_hwnd, TrayWin32Interop.GwlExStyle, exStyle);
+
+        _ = TrayWin32Interop.SetWindowPos(
+            _hwnd,
+            nint.Zero,
+            0, 0, 0, 0,
+            TrayWin32Interop.SwpNoMove | TrayWin32Interop.SwpNoSize | SwpNoZOrder | TrayWin32Interop.SwpNoActivate | TrayWin32Interop.SwpFrameChanged);
+    }
+
+    private void ApplyCrispDwmChrome(bool isDark, Brush? resolvedOutlineBrush = null)
+    {
+        if (_hwnd == nint.Zero)
+        {
+            return;
+        }
+
+        bool hardwareRounded = false;
+        try
+        {
+            int darkMode = isDark ? 1 : 0;
+            _ = DwmSetWindowAttribute(_hwnd, DwmwaUseImmersiveDarkMode, ref darkMode, sizeof(int));
+
+            int cornerPref = DwmwcpRound;
+            int hr = DwmSetWindowAttribute(_hwnd, DwmwaWindowCornerPreference, ref cornerPref, sizeof(int));
+            hardwareRounded = hr == 0;
+
+            int borderNone = DwmwaColorNone;
+            _ = DwmSetWindowAttribute(_hwnd, DwmwaBorderColor, ref borderNone, sizeof(int));
+        }
+        catch (Exception ex)
+        {
+            AegisClientLogger.Warn("TrayMenu", "DwmSetWindowAttribute chrome update failed.", ex);
+        }
+
+        PrimaryMenuBorder.CornerRadius = hardwareRounded ? new CornerRadius(8) : new CornerRadius(0);
+        PrimaryMenuBorder.BorderThickness = new Thickness(1);
+        PrimaryMenuBorder.BorderBrush = resolvedOutlineBrush ?? ResolveThemeBrush(isDark, "OutlineBrush", isDark ? OutlineColorDark : OutlineColorLight);
+    }
+
+    private void SetCloak(bool cloaked)
+    {
+        if (_hwnd == nint.Zero)
+        {
+            return;
+        }
+
+        try
+        {
+            int value = cloaked ? 1 : 0;
+            _ = DwmSetWindowAttribute(_hwnd, DwmwaCloak, ref value, sizeof(int));
+        }
+        catch
+        {
+        }
+    }
+
+    private void DetachPendingUncloak()
+    {
+        if (_uncloakRenderingHandler is not null)
+        {
+            CompositionTarget.Rendering -= _uncloakRenderingHandler;
+            _uncloakRenderingHandler = null;
+        }
+    }
+
+    private void ScheduleAtomicUncloak(int generation)
+    {
+        DetachPendingUncloak();
+
+        int renderTicks = 0;
+        bool uncloaked = false;
+
+        void TryUncloak()
+        {
+            if (uncloaked || _disposed || generation != _showGeneration)
+            {
+                return;
+            }
+
+            uncloaked = true;
+            DetachPendingUncloak();
+            if (AppWindow?.IsVisible == true)
+            {
+                SetCloak(false);
+            }
+        }
+
+        _uncloakRenderingHandler = (_, _) =>
+        {
+            if (_disposed || generation != _showGeneration)
+            {
+                DetachPendingUncloak();
+                return;
+            }
+
+            renderTicks++;
+            if (renderTicks >= 2)
+            {
+                TryUncloak();
+            }
+        };
+
+        CompositionTarget.Rendering += _uncloakRenderingHandler;
+
+        _ = Task.Delay(50).ContinueWith(_ =>
+        {
+            DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, TryUncloak);
+        }, TaskScheduler.Default);
+    }
+
+    private static Brush ResolveThemeBrush(bool isDark, string key, Color fallbackColor)
+    {
+        string themeKey = isDark ? "Dark" : "Light";
+        if (Application.Current?.Resources is { } rootResources &&
+            TryFindBrushInDictionary(rootResources, themeKey, key, out var brush) &&
+            brush is not null)
+        {
+            return brush;
+        }
+
+        return new SolidColorBrush(fallbackColor);
+    }
+
+    private static bool TryFindBrushInDictionary(ResourceDictionary dict, string themeKey, string key, out Brush? value)
+    {
+        if (dict.ThemeDictionaries.TryGetValue(themeKey, out object? themeDictObj) &&
+            themeDictObj is ResourceDictionary themeDict &&
+            themeDict.TryGetValue(key, out object? found) &&
+            found is Brush typed)
+        {
+            value = typed;
+            return true;
+        }
+
+        for (int i = dict.MergedDictionaries.Count - 1; i >= 0; i--)
+        {
+            if (TryFindBrushInDictionary(dict.MergedDictionaries[i], themeKey, key, out value))
+            {
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
     }
 
     public void UpdateLiveState(bool daemonConnected, CliExecutionMode cliMode)
@@ -300,151 +489,551 @@ public sealed partial class TrayMenuWindow : Window
         _daemonConnected = daemonConnected;
         _cliMode = cliMode;
 
-        string modeLabel = cliMode switch
+        ConnectionDot.Fill = App.GetThemeBrush(daemonConnected ? "AllowedBrush" : "BlockedBrush");
+        _submenuWindow?.UpdateCliMode(cliMode);
+    }
+
+    public void UpdateWorkspaces(IReadOnlyList<ProjectWorkspace> workspaces)
+    {
+        _workspaces = workspaces ?? Array.Empty<ProjectWorkspace>();
+        if (_disposed)
         {
-            CliExecutionMode.AskUser => "Ask User",
-            CliExecutionMode.Block => "Block",
-            _ => "Allow"
+            return;
+        }
+
+        if (_activeSubmenu == TraySubmenuKind.Projects && _submenuWindow.IsVisible)
+        {
+            OpenOrSwapSubmenu(TraySubmenuKind.Projects);
+        }
+        else
+        {
+            _submenuWindow.UpdateProjects(_workspaces);
+        }
+    }
+
+    private void PositionPrimaryNearAnchor(TrayRect? iconRect, TrayWin32Interop.POINT cursor)
+    {
+        double scale = TrayWin32Interop.GetDpiScale(_hwnd);
+
+        RootHost.UpdateLayout();
+        PrimaryMenuBorder.Measure(new Size(MainWidthDip, double.PositiveInfinity));
+
+        double measuredH = PrimaryMenuBorder.DesiredSize.Height;
+        double logicalH = double.IsFinite(measuredH) && measuredH > 0 ? measuredH : 136.0;
+
+        int wPx = (int)Math.Ceiling(MainWidthDip * scale);
+        int hPx = Math.Max((int)Math.Ceiling(logicalH * scale), 100);
+        int gapPx = (int)Math.Ceiling(AnchorGapDip * scale);
+        int marginPx = (int)Math.Ceiling(EdgeMarginDip * scale);
+
+        TrayWin32Interop.GetMonitorBounds(cursor, out _, out var work);
+        _lastWorkArea = work;
+
+        bool hasTaskbar = TrayWin32Interop.TryGetTaskbarInfo(out uint dock, out var taskbarRect, out bool isAutoHide);
+        if (!hasTaskbar)
+        {
+            dock = TrayWin32Interop.TaskbarEdgeBottom;
+        }
+
+        TrayWin32Interop.RECT anchorRect;
+        bool insideOverflow = TrayWin32Interop.TryGetVisibleOverflowRect(out var overflowRect) &&
+                              (TrayWin32Interop.PtInRect(overflowRect, cursor, pad: 4) ||
+                               (iconRect is { } ir &&
+                                TrayWin32Interop.PtInRect(overflowRect, new TrayWin32Interop.POINT { X = (ir.Left + ir.Right) / 2, Y = (ir.Top + ir.Bottom) / 2 }, pad: 4)));
+
+        if (insideOverflow)
+        {
+            anchorRect = overflowRect;
+        }
+        else if (iconRect is { } rawIcon)
+        {
+            anchorRect = new TrayWin32Interop.RECT
+            {
+                Left = rawIcon.Left,
+                Top = rawIcon.Top,
+                Right = rawIcon.Right,
+                Bottom = rawIcon.Bottom
+            };
+        }
+        else
+        {
+            anchorRect = new TrayWin32Interop.RECT
+            {
+                Left = cursor.X,
+                Top = cursor.Y,
+                Right = cursor.X,
+                Bottom = cursor.Y
+            };
+        }
+
+        // If Auto-Hide taskbar is extended and covers anchor edge, clear the taskbar rect as well.
+        if (isAutoHide && hasTaskbar && !insideOverflow)
+        {
+            switch (dock)
+            {
+                case TrayWin32Interop.TaskbarEdgeLeft:
+                    anchorRect.Right = Math.Max(anchorRect.Right, taskbarRect.Right);
+                    break;
+                case TrayWin32Interop.TaskbarEdgeTop:
+                    anchorRect.Bottom = Math.Max(anchorRect.Bottom, taskbarRect.Bottom);
+                    break;
+                case TrayWin32Interop.TaskbarEdgeRight:
+                    anchorRect.Left = Math.Min(anchorRect.Left, taskbarRect.Left);
+                    break;
+                default:
+                    anchorRect.Top = Math.Min(anchorRect.Top, taskbarRect.Top);
+                    break;
+            }
+        }
+
+        int centerX = (anchorRect.Left + anchorRect.Right) / 2;
+        int centerY = (anchorRect.Top + anchorRect.Bottom) / 2;
+
+        int x = dock switch
+        {
+            TrayWin32Interop.TaskbarEdgeLeft => Math.Max(work.Left, anchorRect.Right) + gapPx,
+            TrayWin32Interop.TaskbarEdgeRight => Math.Min(work.Right, anchorRect.Left) - wPx - gapPx,
+            _ => centerX - (wPx / 2)
         };
 
-        StatusDetailText.Text = daemonConnected
-            ? $"Daemon Connected · CLI: {modeLabel}"
-            : "Daemon Offline · Reconnecting";
-
-        StatusBadge.Background = App.GetThemeBrush(daemonConnected ? "AllowedContainerBrush" : "BlockedContainerBrush");
-        StatusBadgeText.Foreground = App.GetThemeBrush(daemonConnected ? "OnAllowedContainerBrush" : "OnBlockedContainerBrush");
-        StatusBadgeText.Text = daemonConnected ? "Running" : "Offline";
-
-        CliModeBadgeText.Text = modeLabel;
-        PolicyAllowCheck.Visibility = cliMode == CliExecutionMode.Allow ? Visibility.Visible : Visibility.Collapsed;
-        PolicyAskUserCheck.Visibility = cliMode == CliExecutionMode.AskUser ? Visibility.Visible : Visibility.Collapsed;
-        PolicyBlockCheck.Visibility = cliMode == CliExecutionMode.Block ? Visibility.Visible : Visibility.Collapsed;
-
-        switch (cliMode)
+        int y = dock switch
         {
-            case CliExecutionMode.AskUser:
-                CliModeBadge.Background = App.GetThemeBrush("AskContainerBrush");
-                CliModeBadgeText.Foreground = App.GetThemeBrush("OnAskContainerBrush");
-                break;
-            case CliExecutionMode.Block:
-                CliModeBadge.Background = App.GetThemeBrush("BlockedContainerBrush");
-                CliModeBadgeText.Foreground = App.GetThemeBrush("OnBlockedContainerBrush");
-                break;
-            default:
-                CliModeBadge.Background = App.GetThemeBrush("AllowedContainerBrush");
-                CliModeBadgeText.Foreground = App.GetThemeBrush("OnAllowedContainerBrush");
-                break;
-        }
-    }
+            TrayWin32Interop.TaskbarEdgeTop => Math.Max(work.Top, anchorRect.Bottom) + gapPx,
+            TrayWin32Interop.TaskbarEdgeBottom => Math.Min(work.Bottom, anchorRect.Top) - hPx - gapPx,
+            _ => centerY - (hPx / 2)
+        };
 
-    private void ConfigureBorderlessChrome()
-    {
-        _hwnd = WindowNative.GetWindowHandle(this);
-        AppWindow.IsShownInSwitchers = false;
-
-        if (AppWindow.Presenter is OverlappedPresenter presenter)
-        {
-            presenter.IsResizable = false;
-            presenter.IsMaximizable = false;
-            presenter.IsMinimizable = false;
-            presenter.IsAlwaysOnTop = true;
-            presenter.SetBorderAndTitleBar(hasBorder: false, hasTitleBar: false);
-        }
-
-        if (_hwnd != nint.Zero)
-        {
-            nint exStyle = GetWindowLongPtrW(_hwnd, GwlExStyle);
-            exStyle = (exStyle & ~WsExAppWindow) | WsExToolWindow;
-            _ = SetWindowLongPtrW(_hwnd, GwlExStyle, exStyle);
-            _ = SetWindowPos(_hwnd, HwndTopMost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpFrameChanged);
-
-            bool hardwareRounded = false;
-            try
-            {
-                int roundPref = DwmWindowCornerRound;
-                int hr = DwmSetWindowAttribute(_hwnd, DwmWindowCornerPreferenceAttr, ref roundPref, sizeof(int));
-                hardwareRounded = hr == 0;
-                if (hardwareRounded)
-                {
-                    int defaultBorder = DwmColorDefault;
-                    _ = DwmSetWindowAttribute(_hwnd, DwmBorderColorAttr, ref defaultBorder, sizeof(int));
-                }
-            }
-            catch (Exception ex)
-            {
-                AegisClientLogger.Warn("TrayMenu", "DwmSetWindowAttribute(WindowCorner) unsupported; using Windows 10 border fallback.", ex);
-            }
-
-            // Avoid mismatched corner slivers & double outlines when Windows 11 DWM supplies hardware rounding + border.
-            MenuCardBorder.CornerRadius = new CornerRadius(0);
-            MenuCardBorder.BorderThickness = hardwareRounded ? new Thickness(0) : new Thickness(1);
-        }
-    }
-
-    private void PositionNearCursor(POINT cursor)
-    {
-        uint dpi = _hwnd != nint.Zero ? GetDpiForWindow(_hwnd) : 96;
-        if (dpi == 0)
-        {
-            dpi = 96;
-        }
-
-        double scale = dpi / 96.0;
-        RootContainer.UpdateLayout();
-        MenuCardBorder.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-
-        double measuredW = MenuCardBorder.DesiredSize.Width;
-        double measuredH = MenuCardBorder.DesiredSize.Height;
-        double logicalW = double.IsFinite(measuredW) && measuredW >= 288 ? measuredW : 288;
-        double logicalH = double.IsFinite(measuredH) && measuredH >= 180 ? measuredH : 220;
-
-        int pixelW = Math.Max(288, (int)Math.Ceiling(logicalW * scale));
-        int pixelH = Math.Max(180, (int)Math.Ceiling(logicalH * scale));
-
-        RECT monitorRect = GetMonitorBounds(cursor);
-        int margin = (int)Math.Ceiling(10 * scale);
-
-        int x = cursor.X - (pixelW / 2);
-        int y = cursor.Y - pixelH - margin;
-        if (y < monitorRect.Top + margin)
-        {
-            y = cursor.Y + margin;
-        }
-
-        int minX = monitorRect.Left + margin;
-        int minY = monitorRect.Top + margin;
-        int maxX = Math.Max(minX, monitorRect.Right - pixelW - margin);
-        int maxY = Math.Max(minY, monitorRect.Bottom - pixelH - margin);
+        int minX = work.Left + marginPx;
+        int minY = work.Top + marginPx;
+        int maxX = Math.Max(minX, work.Right - wPx - marginPx);
+        int maxY = Math.Max(minY, work.Bottom - hPx - marginPx);
         x = Math.Clamp(x, minX, maxX);
         y = Math.Clamp(y, minY, maxY);
 
-        AppWindow.MoveAndResize(new RectInt32(x, y, pixelW, pixelH));
+        _basePrimaryPos = new PointInt32(x, y);
+        _primarySizePx = new SizeInt32(wPx, hPx);
+
+        AppWindow.MoveAndResize(new RectInt32(x, y, wPx, hPx));
         if (_hwnd != nint.Zero)
         {
-            _ = SetWindowPos(_hwnd, HwndTopMost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
+            _ = TrayWin32Interop.SetWindowPos(
+                _hwnd,
+                TrayWin32Interop.HwndTopMost,
+                0, 0, 0, 0,
+                TrayWin32Interop.SwpNoMove | TrayWin32Interop.SwpNoSize | TrayWin32Interop.SwpNoActivate);
         }
     }
 
-    private static RECT GetMonitorBounds(POINT cursor)
+    private void ToggleSubmenu(TraySubmenuKind kind)
     {
-        nint monitor = MonitorFromPoint(cursor, MonitorDefaultToNearest);
-        if (monitor != nint.Zero)
+        if (_activeSubmenu == kind && _submenuWindow.IsVisible)
         {
-            var mi = new MONITORINFO { cbSize = (uint)Marshal.SizeOf<MONITORINFO>() };
-            if (GetMonitorInfoW(monitor, ref mi))
+            HideSubmenuCore();
+            RestorePrimaryToBasePosition();
+            return;
+        }
+
+        OpenOrSwapSubmenu(kind);
+    }
+
+    private void OpenOrSwapSubmenu(TraySubmenuKind kind)
+    {
+        if (_disposed || kind == TraySubmenuKind.None)
+        {
+            return;
+        }
+
+        _activeSubmenu = kind;
+        UpdateParentHighlight();
+
+        double scale = TrayWin32Interop.GetDpiScale(_hwnd);
+        int gapPx = (int)Math.Ceiling(SubmenuGapDip * scale);
+        int marginPx = (int)Math.Ceiling(EdgeMarginDip * scale);
+
+        SizeInt32 subSize = _submenuWindow.PrepareAndMeasure(
+            kind,
+            _currentTheme,
+            _workspaces,
+            _cliMode,
+            _lastWorkArea,
+            scale);
+
+        int primaryX = _basePrimaryPos.X;
+        int primaryY = _basePrimaryPos.Y;
+        int desiredSubX = primaryX + _primarySizePx.Width + gapPx;
+        int maxAllowedRight = _lastWorkArea.Right - marginPx;
+
+        // Nudge primary menu left only while the right-side submenu would clip rcWork.
+        if (desiredSubX + subSize.Width > maxAllowedRight)
+        {
+            int overflow = (desiredSubX + subSize.Width) - maxAllowedRight;
+            int minX = _lastWorkArea.Left + marginPx;
+            primaryX = Math.Max(minX, primaryX - overflow);
+            desiredSubX = primaryX + _primarySizePx.Width + gapPx;
+        }
+
+        if (!_hwnd.Equals(nint.Zero) &&
+            (!TrayWin32Interop.GetWindowRect(_hwnd, out var curRect) || curRect.Left != primaryX || curRect.Top != primaryY))
+        {
+            MovePrimaryWindow(primaryX, primaryY);
+        }
+
+        Button anchorButton = kind == TraySubmenuKind.Projects ? BtnProjects : BtnPolicy;
+        int offsetYPx = GetRowOffsetYPx(anchorButton, scale);
+        int desiredSubY = primaryY + offsetYPx - (int)Math.Round(3 * scale);
+        int minSubY = _lastWorkArea.Top + marginPx;
+        int maxSubY = Math.Max(minSubY, _lastWorkArea.Bottom - subSize.Height - marginPx);
+        int clampedSubY = Math.Clamp(desiredSubY, minSubY, maxSubY);
+
+        _submenuWindow.ShowAt(new RectInt32(desiredSubX, clampedSubY, subSize.Width, subSize.Height));
+    }
+
+    private int GetRowOffsetYPx(FrameworkElement rowElement, double scale)
+    {
+        try
+        {
+            var pt = rowElement.TransformToVisual(RootHost).TransformPoint(new Point(0, 0));
+            if (double.IsFinite(pt.Y) && pt.Y >= 0)
             {
-                // Keep bottom/edge clearance even when auto-hide taskbar collapses rcWork == rcMonitor.
-                return new RECT
-                {
-                    Left = Math.Max(mi.rcMonitor.Left, mi.rcWork.Left),
-                    Top = Math.Max(mi.rcMonitor.Top, mi.rcWork.Top),
-                    Right = Math.Min(mi.rcMonitor.Right, mi.rcWork.Right),
-                    Bottom = Math.Min(mi.rcMonitor.Bottom, mi.rcWork.Bottom)
-                };
+                return (int)Math.Round(pt.Y * scale);
+            }
+        }
+        catch
+        {
+        }
+
+        return ReferenceEquals(rowElement, BtnProjects)
+            ? (int)Math.Round(32 * scale)
+            : (int)Math.Round(56 * scale);
+    }
+
+    private void HideSubmenuCore()
+    {
+        _submenuCloseTimer?.Stop();
+        _activeSubmenu = TraySubmenuKind.None;
+        UpdateParentHighlight();
+        _submenuWindow.HideSubmenu();
+    }
+
+    private void RestorePrimaryToBasePosition()
+    {
+        if (_hwnd != nint.Zero &&
+            TrayWin32Interop.GetWindowRect(_hwnd, out var curRect) &&
+            curRect.Left == _basePrimaryPos.X &&
+            curRect.Top == _basePrimaryPos.Y)
+        {
+            return;
+        }
+
+        MovePrimaryWindow(_basePrimaryPos.X, _basePrimaryPos.Y);
+    }
+
+    private void MovePrimaryWindow(int x, int y)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            AppWindow.MoveAndResize(new RectInt32(x, y, _primarySizePx.Width, _primarySizePx.Height));
+        }
+        catch
+        {
+        }
+    }
+
+    private void UpdateParentHighlight()
+    {
+        var transparent = new SolidColorBrush(Colors.Transparent);
+        var activeBrush = ResolveThemeBrush(_isDarkMode, "SurfaceContainerHighBrush", _isDarkMode ? Color.FromArgb(0xFF, 0x33, 0x3A, 0x34) : Color.FromArgb(0xFF, 0xEC, 0xF0, 0xEA));
+        BtnProjects.Background = _activeSubmenu == TraySubmenuKind.Projects ? activeBrush : transparent;
+        BtnPolicy.Background = _activeSubmenu == TraySubmenuKind.Policy ? activeBrush : transparent;
+    }
+
+    private void InitializeHoverTimers()
+    {
+        if (DispatcherQueue is null)
+        {
+            return;
+        }
+
+        _submenuOpenTimer = DispatcherQueue.CreateTimer();
+        _submenuOpenTimer.IsRepeating = false;
+        _submenuOpenTimer.Tick += OnSubmenuOpenTimerTick;
+
+        _submenuCloseTimer = DispatcherQueue.CreateTimer();
+        _submenuCloseTimer.IsRepeating = false;
+        _submenuCloseTimer.Tick += OnSubmenuCloseTimerTick;
+    }
+
+    private void StopHoverTimers()
+    {
+        _pendingSubmenuKind = TraySubmenuKind.None;
+        _submenuOpenTimer?.Stop();
+        _submenuCloseTimer?.Stop();
+    }
+
+    private void DisposeHoverTimers()
+    {
+        StopHoverTimers();
+        if (_submenuOpenTimer is not null)
+        {
+            _submenuOpenTimer.Tick -= OnSubmenuOpenTimerTick;
+            _submenuOpenTimer = null;
+        }
+
+        if (_submenuCloseTimer is not null)
+        {
+            _submenuCloseTimer.Tick -= OnSubmenuCloseTimerTick;
+            _submenuCloseTimer = null;
+        }
+    }
+
+    private void RecordCursorSample()
+    {
+        if (!TrayWin32Interop.GetCursorPos(out var pt))
+        {
+            return;
+        }
+
+        if (_lastCursorPos is null || _lastCursorPos.Value.X != pt.X || _lastCursorPos.Value.Y != pt.Y)
+        {
+            _prevCursorPos = _lastCursorPos;
+            _lastCursorPos = pt;
+        }
+    }
+
+    private bool IsMovingTowardOpenSubmenu()
+    {
+        if (_prevCursorPos is not { } p0 ||
+            _lastCursorPos is not { } p1 ||
+            _hwnd == nint.Zero ||
+            !_submenuWindow.IsVisible ||
+            _submenuWindow.Hwnd == nint.Zero ||
+            !TrayWin32Interop.GetWindowRect(_hwnd, out var mainRect) ||
+            !TrayWin32Interop.GetWindowRect(_submenuWindow.Hwnd, out var subRect))
+        {
+            return false;
+        }
+
+        int dx = p1.X - p0.X;
+        int dy = p1.Y - p0.Y;
+        if (dx == 0)
+        {
+            return false;
+        }
+
+        int mainCenterX = (mainRect.Left + mainRect.Right) / 2;
+        int subCenterX = (subRect.Left + subRect.Right) / 2;
+        bool movingTowardSubmenuSide = subCenterX >= mainCenterX ? dx > 0 : dx < 0;
+        return movingTowardSubmenuSide && Math.Abs(dx) >= Math.Abs(dy) * 0.35;
+    }
+
+    private void ScheduleSubmenuOpen(TraySubmenuKind targetKind)
+    {
+        if (_disposed || AppWindow?.IsVisible != true)
+        {
+            return;
+        }
+
+        RecordCursorSample();
+        _submenuCloseTimer?.Stop();
+
+        if (_activeSubmenu == targetKind && _submenuWindow.IsVisible)
+        {
+            _pendingSubmenuKind = TraySubmenuKind.None;
+            _submenuOpenTimer?.Stop();
+            return;
+        }
+
+        bool anotherSubmenuOpen = _activeSubmenu != TraySubmenuKind.None && _activeSubmenu != targetKind && _submenuWindow.IsVisible;
+        int delayMs = anotherSubmenuOpen && IsMovingTowardOpenSubmenu()
+            ? HoverOpenDelayDiagonalMs
+            : HoverOpenDelayNormalMs;
+
+        _pendingSubmenuKind = targetKind;
+        if (_submenuOpenTimer is null)
+        {
+            InitializeHoverTimers();
+        }
+
+        if (_submenuOpenTimer is not null)
+        {
+            _submenuOpenTimer.Stop();
+            _submenuOpenTimer.Interval = TimeSpan.FromMilliseconds(delayMs);
+            _submenuOpenTimer.Start();
+        }
+    }
+
+    private void ScheduleSubmenuClose(int delayMs, bool onlyWhenOutsideAll)
+    {
+        if (_disposed || AppWindow?.IsVisible != true)
+        {
+            return;
+        }
+
+        if (_activeSubmenu == TraySubmenuKind.None && !_submenuWindow.IsVisible)
+        {
+            return;
+        }
+
+        _closeOnlyWhenOutsideAll = onlyWhenOutsideAll;
+        if (_submenuCloseTimer is null)
+        {
+            InitializeHoverTimers();
+        }
+
+        if (_submenuCloseTimer is not null)
+        {
+            _submenuCloseTimer.Stop();
+            _submenuCloseTimer.Interval = TimeSpan.FromMilliseconds(delayMs);
+            _submenuCloseTimer.Start();
+        }
+    }
+
+    private void OnSubmenuOpenTimerTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+    {
+        sender.Stop();
+        TraySubmenuKind target = _pendingSubmenuKind;
+        _pendingSubmenuKind = TraySubmenuKind.None;
+
+        if (_disposed || AppWindow?.IsVisible != true || target == TraySubmenuKind.None)
+        {
+            return;
+        }
+
+        OpenOrSwapSubmenu(target);
+    }
+
+    private void OnSubmenuCloseTimerTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+    {
+        sender.Stop();
+        if (_disposed || AppWindow?.IsVisible != true)
+        {
+            return;
+        }
+
+        if (TrayWin32Interop.GetCursorPos(out var pt))
+        {
+            _ = IsPointInsideSubmenuOrBridge(pt, out bool inMain, out bool inSub, out bool inBridge);
+            if (inSub || inBridge)
+            {
+                return;
+            }
+
+            if (inMain && (_closeOnlyWhenOutsideAll || IsPointInsideActiveTriggerRow(pt)))
+            {
+                return;
             }
         }
 
-        return new RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1040 };
+        HideSubmenuCore();
+        RestorePrimaryToBasePosition();
+    }
+
+    private bool IsPointInsideActiveTriggerRow(TrayWin32Interop.POINT pt)
+    {
+        Button? trigger = _activeSubmenu switch
+        {
+            TraySubmenuKind.Projects => BtnProjects,
+            TraySubmenuKind.Policy => BtnPolicy,
+            _ => null
+        };
+
+        if (trigger is null || _hwnd == nint.Zero || !TrayWin32Interop.GetWindowRect(_hwnd, out var mainRect))
+        {
+            return false;
+        }
+
+        try
+        {
+            double scale = TrayWin32Interop.GetDpiScale(_hwnd);
+            var topLeft = trigger.TransformToVisual(RootHost).TransformPoint(new Point(0, 0));
+            int left = mainRect.Left + (int)Math.Floor(topLeft.X * scale);
+            int top = mainRect.Top + (int)Math.Floor(topLeft.Y * scale);
+            int right = left + (int)Math.Ceiling(trigger.ActualWidth * scale);
+            int bottom = top + (int)Math.Ceiling(trigger.ActualHeight * scale);
+            return pt.X >= left && pt.X <= right && pt.Y >= top && pt.Y <= bottom;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void OnPrimaryPointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_disposed)
+        {
+            RecordCursorSample();
+        }
+    }
+
+    private void OnPrimaryPointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_disposed)
+        {
+            RecordCursorSample();
+            if (_closeOnlyWhenOutsideAll)
+            {
+                _submenuCloseTimer?.Stop();
+            }
+        }
+    }
+
+    private void OnPrimaryPointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_disposed)
+        {
+            ScheduleSubmenuClose(HoverCloseDelayBridgeMs, onlyWhenOutsideAll: true);
+        }
+    }
+
+    private void OnProjectsPointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        ScheduleSubmenuOpen(TraySubmenuKind.Projects);
+    }
+
+    private void OnPolicyPointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        ScheduleSubmenuOpen(TraySubmenuKind.Policy);
+    }
+
+    private void OnNonSubmenuRowPointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        RecordCursorSample();
+        _pendingSubmenuKind = TraySubmenuKind.None;
+        _submenuOpenTimer?.Stop();
+
+        int delayMs = IsMovingTowardOpenSubmenu() ? HoverCloseDelayBridgeMs : HoverCloseDelayRowMs;
+        ScheduleSubmenuClose(delayMs, onlyWhenOutsideAll: false);
+    }
+
+    private void OnSubmenuWindowPointerEntered()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _pendingSubmenuKind = TraySubmenuKind.None;
+        _submenuOpenTimer?.Stop();
+        _submenuCloseTimer?.Stop();
+    }
+
+    private void OnSubmenuWindowPointerExited()
+    {
+        if (!_disposed)
+        {
+            ScheduleSubmenuClose(HoverCloseDelayBridgeMs, onlyWhenOutsideAll: true);
+        }
     }
 
     private void AttachSubclassHook()
@@ -455,14 +1044,17 @@ public sealed partial class TrayMenuWindow : Window
         }
 
         _subclassProc = SubclassWndProc;
-        _prevWndProc = SetWindowLongPtrW(_hwnd, GwlpWndProc, Marshal.GetFunctionPointerForDelegate(_subclassProc));
+        _prevWndProc = TrayWin32Interop.SetWindowLongPtrW(
+            _hwnd,
+            TrayWin32Interop.GwlpWndProc,
+            Marshal.GetFunctionPointerForDelegate(_subclassProc));
     }
 
     private void UnhookSubclass()
     {
         if (_hwnd != nint.Zero && _prevWndProc != nint.Zero)
         {
-            _ = SetWindowLongPtrW(_hwnd, GwlpWndProc, _prevWndProc);
+            _ = TrayWin32Interop.SetWindowLongPtrW(_hwnd, TrayWin32Interop.GwlpWndProc, _prevWndProc);
             _prevWndProc = nint.Zero;
         }
 
@@ -485,13 +1077,13 @@ public sealed partial class TrayMenuWindow : Window
             return;
         }
 
-        nint moduleHandle = GetModuleHandleW(null);
+        nint moduleHandle = TrayWin32Interop.GetModuleHandleW(null);
 
         if (_mouseHookHandle == nint.Zero)
         {
             _mouseHookProc = MouseHookCallback;
-            _mouseHookHandle = SetWindowsHookExW(
-                WhMouseLl,
+            _mouseHookHandle = TrayWin32Interop.SetWindowsHookExW(
+                TrayWin32Interop.WhMouseLl,
                 Marshal.GetFunctionPointerForDelegate(_mouseHookProc),
                 moduleHandle,
                 0);
@@ -506,8 +1098,8 @@ public sealed partial class TrayMenuWindow : Window
         if (_keyboardHookHandle == nint.Zero)
         {
             _keyboardHookProc = KeyboardHookCallback;
-            _keyboardHookHandle = SetWindowsHookExW(
-                WhKeyboardLl,
+            _keyboardHookHandle = TrayWin32Interop.SetWindowsHookExW(
+                TrayWin32Interop.WhKeyboardLl,
                 Marshal.GetFunctionPointerForDelegate(_keyboardHookProc),
                 moduleHandle,
                 0);
@@ -526,7 +1118,7 @@ public sealed partial class TrayMenuWindow : Window
         _mouseHookHandle = nint.Zero;
         if (mouseHandle != nint.Zero)
         {
-            _ = UnhookWindowsHookEx(mouseHandle);
+            _ = TrayWin32Interop.UnhookWindowsHookEx(mouseHandle);
         }
         _mouseHookProc = null;
 
@@ -534,121 +1126,210 @@ public sealed partial class TrayMenuWindow : Window
         _keyboardHookHandle = nint.Zero;
         if (keyboardHandle != nint.Zero)
         {
-            _ = UnhookWindowsHookEx(keyboardHandle);
+            _ = TrayWin32Interop.UnhookWindowsHookEx(keyboardHandle);
         }
         _keyboardHookProc = null;
     }
 
     private nint MouseHookCallback(int nCode, nuint wParam, nint lParam)
     {
-        if (nCode >= 0 && !_disposed && AppWindow?.IsVisible == true && !IsWithinDeactivateGrace)
+        try
         {
-            uint mouseMsg = unchecked((uint)wParam);
-            if (mouseMsg is WmLButtonDown or WmRButtonDown or WmMButtonDown or WmXButtonDown)
+            if (nCode >= 0 && !_disposed && AppWindow?.IsVisible == true)
             {
-                var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
-                if (_hwnd != nint.Zero && GetWindowRect(_hwnd, out var rect))
+                uint mouseMsg = unchecked((uint)wParam);
+                bool isButtonDown = mouseMsg is TrayWin32Interop.WmLButtonDown
+                    or TrayWin32Interop.WmRButtonDown
+                    or TrayWin32Interop.WmMButtonDown
+                    or TrayWin32Interop.WmXButtonDown;
+                bool isButtonUp = mouseMsg is TrayWin32Interop.WmLButtonUp
+                    or TrayWin32Interop.WmRButtonUp
+                    or TrayWin32Interop.WmMButtonUp
+                    or TrayWin32Interop.WmXButtonUp;
+
+                if (isButtonDown || isButtonUp)
                 {
-                    bool inside = info.pt.X >= rect.Left &&
-                                  info.pt.X <= rect.Right &&
-                                  info.pt.Y >= rect.Top &&
-                                  info.pt.Y <= rect.Bottom;
-                    if (!inside)
+                    var info = Marshal.PtrToStructure<TrayWin32Interop.MSLLHOOKSTRUCT>(lParam);
+                    var hit = ClassifyHookPoint(info.pt);
+
+                    if (hit == HookHitRegion.BridgeOnly)
+                    {
+                        // Swallow clicks inside the 3px gap between primary and submenu so they never reach Explorer/desktop.
+                        return 1;
+                    }
+
+                    if (hit == HookHitRegion.Outside && isButtonDown && !IsWithinOpenGrace)
+                    {
+                        DispatcherQueue?.TryEnqueue(HideMenu);
+                    }
+                }
+                else if (mouseMsg == TrayWin32Interop.WmMouseWheel &&
+                         _submenuWindow.IsVisible &&
+                         _submenuWindow.ActiveKind == TraySubmenuKind.Projects &&
+                         _submenuWindow.Hwnd != nint.Zero &&
+                         TrayWin32Interop.GetWindowRect(_submenuWindow.Hwnd, out var wheelSubRect))
+                {
+                    var info = Marshal.PtrToStructure<TrayWin32Interop.MSLLHOOKSTRUCT>(lParam);
+                    if (TrayWin32Interop.PtInRect(wheelSubRect, info.pt))
+                    {
+                        short delta = unchecked((short)((info.mouseData >> 16) & 0xFFFF));
+                        if (delta != 0)
+                        {
+                            DispatcherQueue?.TryEnqueue(() => _submenuWindow.ScrollByWheelDelta(delta));
+                            return 1;
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AegisClientLogger.Warn("TrayMenu", "Exception inside WH_MOUSE_LL hook callback.", ex);
+        }
+
+        try
+        {
+            return TrayWin32Interop.CallNextHookEx(_mouseHookHandle, nCode, wParam, lParam);
+        }
+        catch
+        {
+            return nint.Zero;
+        }
+    }
+
+    private nint KeyboardHookCallback(int nCode, nuint wParam, nint lParam)
+    {
+        try
+        {
+            if (nCode >= 0 && !_disposed && AppWindow?.IsVisible == true)
+            {
+                uint keyMsg = unchecked((uint)wParam);
+                if (keyMsg is TrayWin32Interop.WmKeyDown or TrayWin32Interop.WmSysKeyDown)
+                {
+                    var info = Marshal.PtrToStructure<TrayWin32Interop.KBDLLHOOKSTRUCT>(lParam);
+                    bool altDown = (info.flags & TrayWin32Interop.LlkHfAltDown) != 0;
+                    bool shouldDismiss = info.vkCode == TrayWin32Interop.VkEscape ||
+                                         (info.vkCode == TrayWin32Interop.VkTab && altDown);
+                    if (shouldDismiss)
                     {
                         DispatcherQueue?.TryEnqueue(HideMenu);
                     }
                 }
             }
         }
-
-        return CallNextHookEx(_mouseHookHandle, nCode, wParam, lParam);
-    }
-
-    private nint KeyboardHookCallback(int nCode, nuint wParam, nint lParam)
-    {
-        if (nCode >= 0 && !_disposed && AppWindow?.IsVisible == true)
+        catch (Exception ex)
         {
-            uint keyMsg = unchecked((uint)wParam);
-            if (keyMsg is WmKeyDown or WmSysKeyDown)
-            {
-                var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-                bool altDown = (info.flags & LlkHfAltDown) != 0;
-                bool shouldDismiss = info.vkCode is VkEscape or VkLWin or VkRWin ||
-                                     (info.vkCode == VkTab && altDown);
-                if (shouldDismiss)
-                {
-                    DispatcherQueue?.TryEnqueue(HideMenu);
-                }
-            }
+            AegisClientLogger.Warn("TrayMenu", "Exception inside WH_KEYBOARD_LL hook callback.", ex);
         }
 
-        return CallNextHookEx(_keyboardHookHandle, nCode, wParam, lParam);
-    }
-
-    private bool IsCursorOverInteractiveButton(nint hWnd)
-    {
         try
         {
-            if (hWnd == nint.Zero || RootContainer.XamlRoot is null)
-            {
-                return false;
-            }
-
-            if (!GetCursorPos(out var pt) || !ScreenToClient(hWnd, ref pt))
-            {
-                return false;
-            }
-
-            uint dpi = GetDpiForWindow(hWnd);
-            double scale = (dpi == 0 ? 96 : dpi) / 96.0;
-            var dipPoint = new Point(pt.X / scale, pt.Y / scale);
-
-            var hits = VisualTreeHelper.FindElementsInHostCoordinates(dipPoint, RootContainer, includeAllElements: false);
-            foreach (var element in hits)
-            {
-                DependencyObject? current = element;
-                while (current is not null)
-                {
-                    if (current is ButtonBase)
-                    {
-                        return true;
-                    }
-
-                    if (ReferenceEquals(current, RootContainer))
-                    {
-                        break;
-                    }
-
-                    current = VisualTreeHelper.GetParent(current);
-                }
-            }
+            return TrayWin32Interop.CallNextHookEx(_keyboardHookHandle, nCode, wParam, lParam);
         }
         catch
         {
+            return nint.Zero;
+        }
+    }
+
+    private enum HookHitRegion
+    {
+        Outside,
+        InWindow,
+        BridgeOnly
+    }
+
+    private bool IsPointInsideSubmenuOrBridge(TrayWin32Interop.POINT pt, out bool inMain, out bool inSub, out bool inBridge)
+    {
+        inMain = false;
+        inSub = false;
+        inBridge = false;
+
+        if (_hwnd == nint.Zero || !TrayWin32Interop.GetWindowRect(_hwnd, out var mainRect))
+        {
+            return false;
         }
 
-        return false;
+        inMain = TrayWin32Interop.PtInRect(mainRect, pt);
+        TrayWin32Interop.RECT subRect = default;
+        bool hasSub = _submenuWindow.IsVisible &&
+                      _submenuWindow.Hwnd != nint.Zero &&
+                      TrayWin32Interop.GetWindowRect(_submenuWindow.Hwnd, out subRect);
+        inSub = hasSub && TrayWin32Interop.PtInRect(subRect, pt);
+
+        if (hasSub)
+        {
+            inBridge =
+                pt.X >= Math.Min(mainRect.Right, subRect.Left) - 2 &&
+                pt.X <= Math.Max(mainRect.Right, subRect.Left) + 2 &&
+                pt.Y >= Math.Min(mainRect.Top, subRect.Top) &&
+                pt.Y <= Math.Max(mainRect.Bottom, subRect.Bottom);
+        }
+
+        return inMain || inSub || inBridge;
+    }
+
+    private HookHitRegion ClassifyHookPoint(TrayWin32Interop.POINT pt)
+    {
+        _ = IsPointInsideSubmenuOrBridge(pt, out bool inMain, out bool inSub, out bool inBridge);
+
+        if (inMain || inSub)
+        {
+            return HookHitRegion.InWindow;
+        }
+
+        if (inBridge)
+        {
+            return HookHitRegion.BridgeOnly;
+        }
+
+        return HookHitRegion.Outside;
     }
 
     private nint SubclassWndProc(nint hWnd, uint msg, nuint wParam, nint lParam)
     {
-        // Clicking empty/free space inside TrayMenuWindow returns MA_NOACTIVATE so Windows
-        // keeps the system tray open, while clicking any menu button/option behaves normally.
-        if (msg == WmMouseActivate && !IsCursorOverInteractiveButton(hWnd))
+        try
         {
-            return MaNoActivate;
+            if (!_disposed)
+            {
+                if (msg == WmNcCalcSize && wParam != 0)
+                {
+                    return 0;
+                }
+
+                if (msg == WmEraseBkgnd)
+                {
+                    PaintBackgroundForErase(hWnd, unchecked((nint)wParam));
+                    return 1;
+                }
+
+                if (msg == TrayWin32Interop.WmMouseActivate)
+                {
+                    return TrayWin32Interop.MaNoActivate;
+                }
+
+                // Keep TrayMenuWindow open & topmost across passive shell/auto-hide-taskbar deactivation.
+                if (msg == TrayWin32Interop.WmActivate &&
+                    (wParam & 0xFFFF) == 0 &&
+                    AppWindow?.IsVisible == true)
+                {
+                    _ = TrayWin32Interop.SetWindowPos(
+                        hWnd,
+                        TrayWin32Interop.HwndTopMost,
+                        0, 0, 0, 0,
+                        TrayWin32Interop.SwpNoMove | TrayWin32Interop.SwpNoSize | TrayWin32Interop.SwpNoActivate);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AegisClientLogger.Warn("TrayMenu", "Exception inside TrayMenuWindow SubclassWndProc.", ex);
         }
 
-        // Keep TrayMenuWindow open & topmost across passive shell/auto-hide-taskbar deactivation;
-        // dismissal occurs only on explicit user input (outside click, Escape, Win/Alt+Tab, or menu action).
-        if (msg == WmActivate && (wParam & 0xFFFF) == 0 && !_disposed && AppWindow?.IsVisible == true)
-        {
-            _ = SetWindowPos(hWnd, HwndTopMost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
-        }
-
-        return _prevWndProc != nint.Zero
-            ? CallWindowProcW(_prevWndProc, hWnd, msg, wParam, lParam)
-            : DefWindowProcW(hWnd, msg, wParam, lParam);
+        nint prev = _prevWndProc;
+        return prev != nint.Zero
+            ? TrayWin32Interop.CallWindowProcW(prev, hWnd, msg, wParam, lParam)
+            : TrayWin32Interop.DefWindowProcW(hWnd, msg, wParam, lParam);
     }
 
     private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
@@ -658,7 +1339,11 @@ public sealed partial class TrayMenuWindow : Window
             AppWindow?.IsVisible == true &&
             _hwnd != nint.Zero)
         {
-            _ = SetWindowPos(_hwnd, HwndTopMost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
+            _ = TrayWin32Interop.SetWindowPos(
+                _hwnd,
+                TrayWin32Interop.HwndTopMost,
+                0, 0, 0, 0,
+                TrayWin32Interop.SwpNoMove | TrayWin32Interop.SwpNoSize | TrayWin32Interop.SwpNoActivate);
         }
     }
 
@@ -677,23 +1362,16 @@ public sealed partial class TrayMenuWindow : Window
         _onOpenApp();
     }
 
-    private void OnToggleCliGuardDropdownClick(object sender, RoutedEventArgs e)
+    private void OnProjectsToggleClick(object sender, RoutedEventArgs e)
     {
-        SetPolicyDropdownExpanded(!_isPolicyDropdownExpanded);
-        PositionNearCursor(_lastCursor);
+        StopHoverTimers();
+        ToggleSubmenu(TraySubmenuKind.Projects);
     }
 
-    private async void OnSelectCliModeClick(object sender, RoutedEventArgs e)
+    private void OnPolicyToggleClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: string tag } ||
-            !Enum.TryParse<CliExecutionMode>(tag, ignoreCase: true, out var targetMode))
-        {
-            return;
-        }
-
-        SetPolicyDropdownExpanded(false);
-        HideMenu();
-        await _onSetCliMode(targetMode).ConfigureAwait(true);
+        StopHoverTimers();
+        ToggleSubmenu(TraySubmenuKind.Policy);
     }
 
     private void OnOpenSettingsClick(object sender, RoutedEventArgs e)
@@ -708,68 +1386,43 @@ public sealed partial class TrayMenuWindow : Window
         await _onExitApp().ConfigureAwait(true);
     }
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint GetModuleHandleW(string? lpModuleName);
+    private void PaintBackgroundForErase(nint hWnd, nint hdc)
+    {
+        if (hdc == nint.Zero || !GetClientRect(hWnd, out var rect))
+        {
+            return;
+        }
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern nint SetWindowsHookExW(int idHook, nint lpfn, nint hMod, uint dwThreadId);
+        nint brush = CreateSolidBrush(_isDarkMode ? SurfaceColorRefDark : SurfaceColorRefLight);
+        if (brush == nint.Zero)
+        {
+            return;
+        }
 
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool UnhookWindowsHookEx(nint hhk);
-
-    [DllImport("user32.dll")]
-    private static extern nint CallNextHookEx(nint hhk, int nCode, nuint wParam, nint lParam);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetCursorPos(out POINT lpPoint);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool ScreenToClient(nint hWnd, ref POINT lpPoint);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetWindowRect(nint hWnd, out RECT lpRect);
-
-    [DllImport("user32.dll")]
-    private static extern nint MonitorFromPoint(POINT pt, uint dwFlags);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetMonitorInfoW(nint hMonitor, ref MONITORINFO lpmi);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(nint hwnd);
-
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
-    private static extern nint GetWindowLongPtrW(nint hWnd, int nIndex);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
-    private static extern nint SetWindowLongPtrW(nint hWnd, int nIndex, nint dwNewLong);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetWindowPos(
-        nint hWnd,
-        nint hWndInsertAfter,
-        int X,
-        int Y,
-        int cx,
-        int cy,
-        uint uFlags);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint CallWindowProcW(nint lpPrevWndFunc, nint hWnd, uint Msg, nuint wParam, nint lParam);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint DefWindowProcW(nint hWnd, uint Msg, nuint wParam, nint lParam);
+        try
+        {
+            _ = FillRect(hdc, ref rect, brush);
+        }
+        finally
+        {
+            _ = DeleteObject(brush);
+        }
+    }
 
     [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(
-        nint hwnd,
-        int dwAttribute,
-        ref int pvAttribute,
-        int cbAttribute);
+    private static extern int DwmSetWindowAttribute(nint hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetClientRect(nint hWnd, out TrayWin32Interop.RECT lpRect);
+
+    [DllImport("user32.dll")]
+    private static extern int FillRect(nint hDC, ref TrayWin32Interop.RECT lprc, nint hbr);
+
+    [DllImport("gdi32.dll")]
+    private static extern nint CreateSolidBrush(uint color);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(nint hObject);
 }

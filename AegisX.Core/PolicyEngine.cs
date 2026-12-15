@@ -261,12 +261,17 @@ public static class PolicyEngine
                     "Blocked Path Argument");
             }
 
+            bool envReadExplicitlyAllowed = agent.Permissions.Any(p =>
+                string.Equals(ToolActionMapper.NormalizeTool(p.Tool), ToolActionMapper.EnvRead, StringComparison.OrdinalIgnoreCase) &&
+                p.Decision == PolicyRuleDecision.Allow);
+
             var lower = args.ToLowerInvariant();
-            if (lower.EndsWith(".env", StringComparison.Ordinal) ||
-                lower.Contains("\\.env", StringComparison.Ordinal) ||
-                lower.Contains("/.env", StringComparison.Ordinal) ||
-                lower.Contains("id_rsa", StringComparison.Ordinal) ||
-                lower.Contains("id_ed25519", StringComparison.Ordinal))
+            if (!envReadExplicitlyAllowed &&
+                (lower.EndsWith(".env", StringComparison.Ordinal) ||
+                 lower.Contains("\\.env", StringComparison.Ordinal) ||
+                 lower.Contains("/.env", StringComparison.Ordinal) ||
+                 lower.Contains("id_rsa", StringComparison.Ordinal) ||
+                 lower.Contains("id_ed25519", StringComparison.Ordinal)))
             {
                 return new PolicyEvaluationResult(
                     false,

@@ -1,9 +1,14 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
+
+using AegisX.Daemon.Contracts;
+using AegisX.Services;
 
 namespace AegisX.LaunchShim;
 
@@ -36,8 +41,17 @@ internal static class RestrictedTokenRunner
 
     private static readonly string[] DefaultPathExtensions = [".COM", ".EXE", ".BAT", ".CMD", ".PS1"];
 
-    public static int Run(string[] args)
+    public static int Run(string[] args) =>
+        Run(args, pipeEndpointOverride: null, stateDirectoryOverride: null, out _);
+
+    internal static int Run(
+        string[] args,
+        string? pipeEndpointOverride,
+        string? stateDirectoryOverride,
+        out bool usedRestrictedToken,
+        string? processPathOverride = null)
     {
+        usedRestrictedToken = false;
         if (!OperatingSystem.IsWindows())
         {
             Console.Error.WriteLine("[AegisX.LaunchShim] Windows OS is required.");
@@ -45,12 +59,12 @@ internal static class RestrictedTokenRunner
         }
 
         string defaultShimDir = GetDefaultShimsDirectory();
-        string? selfDir = Path.GetDirectoryName(Environment.ProcessPath);
+        string? selfDir = Path.GetDirectoryName(processPathOverride ?? Environment.ProcessPath);
         string[] excludedDirs = string.IsNullOrWhiteSpace(selfDir)
             ? [defaultShimDir]
             : [defaultShimDir, selfDir];
 
-        if (!TryParseInvocation(args, Environment.ProcessPath, out var invocation, out var parseError))
+        if (!TryParseInvocation(args, processPathOverride ?? Environment.ProcessPath, out var invocation, out var parseError))
         {
             LogFailure($"Invocation parse error: {parseError}");
             Console.Error.WriteLine($"[AegisX.LaunchShim] {parseError}");
@@ -70,7 +84,314 @@ internal static class RestrictedTokenRunner
         }
 
         var spawnCommand = BuildSpawnCommand(resolvedTarget, invocation.TargetArgs, pathEnv, excludedDirs);
+        if (ShouldPassThroughCleanExit(pipeEndpointOverride, stateDirectoryOverride))
+        {
+            usedRestrictedToken = false;
+            return ExecuteDirectWithoutRestriction(spawnCommand.ApplicationName, spawnCommand.CommandLine);
+        }
+
+        int? preLaunchBlockExit = EvaluatePreLaunchWithDaemon(
+            invocation.Target,
+            resolvedTarget,
+            spawnCommand.CommandLine,
+            invocation.IsExplicitExec,
+            pipeEndpointOverride,
+            stateDirectoryOverride);
+        if (preLaunchBlockExit.HasValue)
+        {
+            usedRestrictedToken = false;
+            return preLaunchBlockExit.Value;
+        }
+
+        usedRestrictedToken = true;
         return ExecuteWithRestrictedToken(spawnCommand.ApplicationName, spawnCommand.CommandLine);
+    }
+
+    private static int? EvaluatePreLaunchWithDaemon(
+        string invocationTarget,
+        string resolvedTarget,
+        string commandLine,
+        bool isExplicitExec,
+        string? pipeEndpointOverride,
+        string? stateDirectoryOverride)
+    {
+        string resolvedEndpoint = string.IsNullOrWhiteSpace(pipeEndpointOverride)
+            ? PipeEndpointHelper.ResolveEndpoint(PipeEndpointHelper.DefaultEndpoint, scopeByUserSid: true)
+            : PipeEndpointHelper.NormalizeEndpoint(pipeEndpointOverride);
+        string pipeName = PipeEndpointHelper.ExtractPipeName(resolvedEndpoint);
+
+        string agentName = ResolveFriendlyAgentName(invocationTarget, resolvedTarget);
+        var (shellPid, shellProcess, terminalHost) = ResolveParentShellAndHost();
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        bool ctrlCPressed = false;
+        ConsoleCancelEventHandler cancelHandler = (_, e) =>
+        {
+            e.Cancel = true;
+            ctrlCPressed = true;
+            try { cts.Cancel(); } catch { }
+        };
+
+        Console.CancelKeyPress += cancelHandler;
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            try
+            {
+                pipe.ConnectAsync(1000, cts.Token).GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException) when (ctrlCPressed)
+            {
+                WriteBlockedNotice($"[AegisX Guardrail] Blocked: '{agentName}' launch was cancelled before approval.");
+                return 130;
+            }
+            catch (Exception ex)
+            {
+                if (ShouldPassThroughCleanExit(pipeEndpointOverride, stateDirectoryOverride))
+                {
+                    return null;
+                }
+
+                // Explicit `--exec` direct-sandbox runs (including isolated test harnesses without a listening daemon)
+                // still isolate the child under S-1-5-12 restricted token. Deployed shim aliases fail closed.
+                if (isExplicitExec)
+                {
+                    return null;
+                }
+
+                LogFailure($"Pre-launch daemon pipe unreachable for '{agentName}' (fail-closed): {ex.Message}");
+                WriteBlockedNotice($"[AegisX Guardrail] Blocked: '{agentName}' launch rejected because AegisX daemon is unreachable (fail-closed).");
+                return 1;
+            }
+
+            var requestId = Guid.NewGuid().ToString("N");
+            var payload = new
+            {
+                shimPid = Environment.ProcessId,
+                targetExecutable = resolvedTarget,
+                agentName,
+                workingDirectory = Environment.CurrentDirectory,
+                commandLine,
+                shellPid,
+                shellProcess,
+                terminalHost
+            };
+
+            var envelope = new
+            {
+                id = requestId,
+                type = "cli-guard/pre-launch",
+                timestampUtc = DateTimeOffset.UtcNow,
+                payload
+            };
+
+            byte[] reqBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(envelope) + "\n");
+            pipe.WriteAsync(reqBytes, cts.Token).AsTask().GetAwaiter().GetResult();
+            pipe.FlushAsync(cts.Token).GetAwaiter().GetResult();
+
+            using var reader = new StreamReader(pipe, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+            string? line = reader.ReadLineAsync(cts.Token).AsTask().GetAwaiter().GetResult();
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                if (ShouldPassThroughCleanExit(pipeEndpointOverride, stateDirectoryOverride))
+                {
+                    return null;
+                }
+
+                LogFailure($"Pre-launch check received empty reply for '{agentName}' (fail-closed).");
+                WriteBlockedNotice($"[AegisX Guardrail] Blocked: '{agentName}' launch rejected because AegisX daemon returned an empty policy response (fail-closed).");
+                return 1;
+            }
+
+            using var doc = JsonDocument.Parse(line);
+            if (!doc.RootElement.TryGetProperty("payload", out var replyPayload) ||
+                replyPayload.ValueKind != JsonValueKind.Object)
+            {
+                if (ShouldPassThroughCleanExit(pipeEndpointOverride, stateDirectoryOverride))
+                {
+                    return null;
+                }
+
+                LogFailure($"Pre-launch check received malformed reply for '{agentName}' (fail-closed).");
+                WriteBlockedNotice($"[AegisX Guardrail] Blocked: '{agentName}' launch rejected because AegisX daemon returned a malformed policy response (fail-closed).");
+                return 1;
+            }
+
+            bool allow = replyPayload.TryGetProperty("allow", out var allowProp) && allowProp.ValueKind == JsonValueKind.True;
+            if (allow)
+            {
+                return null;
+            }
+
+            string message = replyPayload.TryGetProperty("terminalErrorMessage", out var msgProp) &&
+                             msgProp.ValueKind == JsonValueKind.String &&
+                             !string.IsNullOrWhiteSpace(msgProp.GetString())
+                ? msgProp.GetString()!
+                : $"[AegisX Guardrail] Blocked: '{agentName}' is blocked by AegisX policy.";
+
+            WriteBlockedNotice(message);
+            return 1;
+        }
+        catch (OperationCanceledException) when (ctrlCPressed)
+        {
+            WriteBlockedNotice($"[AegisX Guardrail] Blocked: '{agentName}' launch was cancelled before approval.");
+            return 130;
+        }
+        catch (Exception ex)
+        {
+            if (ShouldPassThroughCleanExit(pipeEndpointOverride, stateDirectoryOverride))
+            {
+                return null;
+            }
+
+            LogFailure($"Pre-launch check error for '{agentName}' (fail-closed): {ex.Message}");
+            WriteBlockedNotice($"[AegisX Guardrail] Blocked: '{agentName}' launch rejected due to AegisX pre-launch enforcement error (fail-closed).");
+            return 1;
+        }
+        finally
+        {
+            Console.CancelKeyPress -= cancelHandler;
+        }
+    }
+
+    private static void WriteBlockedNotice(string message)
+    {
+        try
+        {
+            if (Console.IsErrorRedirected)
+            {
+                Console.Error.WriteLine(message);
+                return;
+            }
+
+            Console.Error.WriteLine($"\u001b[1;31m{message.TrimEnd('\r', '\n')}\u001b[0m");
+        }
+        catch
+        {
+            try { Console.Error.WriteLine(message); } catch { }
+        }
+    }
+
+    private static string ResolveFriendlyAgentName(string invocationTarget, string resolvedTarget)
+    {
+        string stem = Path.GetFileNameWithoutExtension(invocationTarget);
+        if (string.IsNullOrWhiteSpace(stem))
+        {
+            stem = Path.GetFileNameWithoutExtension(resolvedTarget);
+        }
+
+        return stem.ToLowerInvariant() switch
+        {
+            "claude" => "Claude Code",
+            "gemini" => "Gemini CLI",
+            "codex" => "Codex CLI",
+            "copilot" or "gh-copilot" or "copilot-cli" => "GitHub Copilot CLI",
+            "agy" => "Antigravity CLI",
+            "aider" => "Aider CLI",
+            "hermes" => "Hermes Agent",
+            "goose" => "Goose Agent",
+            "opencode" => "OpenCode CLI",
+            "kiro-cli" => "Kiro CLI",
+            "cline" => "Cline Agent",
+            _ => string.IsNullOrWhiteSpace(stem) ? "CLI Agent" : stem
+        };
+    }
+
+    private static (int? ShellPid, string? ShellProcess, string? TerminalHost) ResolveParentShellAndHost()
+    {
+        int? shellPid = null;
+        string? shellProcess = null;
+        string? terminalHost = null;
+
+        try
+        {
+            var visited = new HashSet<int> { Environment.ProcessId };
+            int? current = GetParentPid(Environment.ProcessId);
+
+            for (int depth = 0; depth < 8 && current is > 4 && visited.Add(current.Value); depth++)
+            {
+                using var proc = Process.GetProcessById(current.Value);
+                string procName = proc.ProcessName;
+
+                if (shellPid is null &&
+                    (procName.Equals("pwsh", StringComparison.OrdinalIgnoreCase) ||
+                     procName.Equals("powershell", StringComparison.OrdinalIgnoreCase) ||
+                     procName.Equals("cmd", StringComparison.OrdinalIgnoreCase) ||
+                     procName.Equals("bash", StringComparison.OrdinalIgnoreCase) ||
+                     procName.Equals("sh", StringComparison.OrdinalIgnoreCase)))
+                {
+                    shellPid = proc.Id;
+                    shellProcess = procName + ".exe";
+                }
+
+                if (terminalHost is null)
+                {
+                    if (procName.Equals("WindowsTerminal", StringComparison.OrdinalIgnoreCase))
+                        terminalHost = "Windows Terminal";
+                    else if (procName.Equals("Code", StringComparison.OrdinalIgnoreCase))
+                        terminalHost = "VS Code";
+                    else if (procName.Equals("Antigravity", StringComparison.OrdinalIgnoreCase))
+                        terminalHost = "Antigravity IDE";
+                    else if (procName.Equals("Cursor", StringComparison.OrdinalIgnoreCase))
+                        terminalHost = "Cursor";
+                }
+
+                if (shellPid.HasValue && terminalHost is not null)
+                {
+                    break;
+                }
+
+                current = GetParentPid(current.Value);
+            }
+        }
+        catch
+        {
+        }
+
+        return (shellPid, shellProcess, terminalHost);
+    }
+
+    private static int? GetParentPid(int pid)
+    {
+        nint handle = OpenProcess(0x1000, false, (uint)pid);
+        if (handle == nint.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            var pbi = new ProcessBasicInformation();
+            int size = Marshal.SizeOf<ProcessBasicInformation>();
+            if (NtQueryInformationProcess(handle, 0, ref pbi, size, out _) == 0)
+            {
+                long parent = pbi.InheritedFromUniqueProcessId.ToInt64();
+                if (parent > 4 && parent <= int.MaxValue)
+                {
+                    return (int)parent;
+                }
+            }
+        }
+        catch
+        {
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+
+        return null;
+    }
+
+    internal static bool ShouldPassThroughCleanExit(
+        string? pipeEndpointOverride = null,
+        string? stateDirectoryOverride = null)
+    {
+        string endpoint = string.IsNullOrWhiteSpace(pipeEndpointOverride)
+            ? PipeEndpointHelper.ResolveEndpoint(PipeEndpointHelper.DefaultEndpoint, scopeByUserSid: true)
+            : PipeEndpointHelper.NormalizeEndpoint(pipeEndpointOverride);
+
+        return DaemonCleanExitState.IsCleanExitPassThroughActive(endpoint, stateDirectoryOverride);
     }
 
     internal static string GetDefaultShimsDirectory()
@@ -528,28 +849,7 @@ internal static class RestrictedTokenRunner
                 return 1;
             }
 
-            if (procInfo.hThread != nint.Zero)
-            {
-                CloseHandle(procInfo.hThread);
-            }
-
-            ConsoleCancelEventHandler cancelHandler = (_, e) => e.Cancel = true;
-            Console.CancelKeyPress += cancelHandler;
-            try
-            {
-                _ = WaitForSingleObject(procInfo.hProcess, InfiniteWait);
-                return GetExitCodeProcess(procInfo.hProcess, out uint exitCode)
-                    ? unchecked((int)exitCode)
-                    : 0;
-            }
-            finally
-            {
-                Console.CancelKeyPress -= cancelHandler;
-                if (procInfo.hProcess != nint.Zero)
-                {
-                    CloseHandle(procInfo.hProcess);
-                }
-            }
+            return WaitAndCloseProcessHandles(procInfo);
         }
         finally
         {
@@ -559,6 +859,64 @@ internal static class RestrictedTokenRunner
             if (tokenUserBuf != nint.Zero) Marshal.FreeHGlobal(tokenUserBuf);
             if (hRestrictedToken != nint.Zero) CloseHandle(hRestrictedToken);
             if (hCurrentToken != nint.Zero) CloseHandle(hCurrentToken);
+        }
+    }
+
+    private static int ExecuteDirectWithoutRestriction(string? applicationName, string commandLine)
+    {
+        var startupInfo = new StartupInfoW
+        {
+            cb = Marshal.SizeOf<StartupInfoW>()
+        };
+
+        char[] cmdLineBuffer = new char[commandLine.Length + 1];
+        commandLine.CopyTo(0, cmdLineBuffer, 0, commandLine.Length);
+        cmdLineBuffer[^1] = '\0';
+
+        if (!CreateProcessW(
+                applicationName,
+                cmdLineBuffer,
+                nint.Zero,
+                nint.Zero,
+                bInheritHandles: true,
+                dwCreationFlags: 0,
+                lpEnvironment: nint.Zero,
+                lpCurrentDirectory: Environment.CurrentDirectory,
+                ref startupInfo,
+                out var procInfo))
+        {
+            int err = Marshal.GetLastWin32Error();
+            LogFailure($"CreateProcessW('{applicationName ?? commandLine}') clean-exit pass-through failed with Win32 error {err}.");
+            Console.Error.WriteLine($"[AegisX.LaunchShim] Failed launching '{applicationName ?? commandLine}': {new Win32Exception(err).Message}");
+            return 1;
+        }
+
+        return WaitAndCloseProcessHandles(procInfo);
+    }
+
+    private static int WaitAndCloseProcessHandles(ProcessInformation procInfo)
+    {
+        if (procInfo.hThread != nint.Zero)
+        {
+            CloseHandle(procInfo.hThread);
+        }
+
+        ConsoleCancelEventHandler cancelHandler = (_, e) => e.Cancel = true;
+        Console.CancelKeyPress += cancelHandler;
+        try
+        {
+            _ = WaitForSingleObject(procInfo.hProcess, InfiniteWait);
+            return GetExitCodeProcess(procInfo.hProcess, out uint exitCode)
+                ? unchecked((int)exitCode)
+                : 0;
+        }
+        finally
+        {
+            Console.CancelKeyPress -= cancelHandler;
+            if (procInfo.hProcess != nint.Zero)
+            {
+                CloseHandle(procInfo.hProcess);
+            }
         }
     }
 
@@ -829,8 +1187,25 @@ internal static class RestrictedTokenRunner
         public int dwThreadId;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessBasicInformation
+    {
+        public nint Reserved1;
+        public nint PebBaseAddress;
+        public nint Reserved2_0;
+        public nint Reserved2_1;
+        public nint UniqueProcessId;
+        public nint InheritedFromUniqueProcessId;
+    }
+
     [DllImport("kernel32.dll")]
     private static extern nint GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern nint OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(nint ProcessHandle, int ProcessInformationClass, ref ProcessBasicInformation ProcessInformation, int ProcessInformationLength, out int ReturnLength);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -880,6 +1255,20 @@ internal static class RestrictedTokenRunner
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CreateProcessAsUserW(
         nint hToken,
+        string? lpApplicationName,
+        [In, Out] char[] lpCommandLine,
+        nint lpProcessAttributes,
+        nint lpThreadAttributes,
+        [MarshalAs(UnmanagedType.Bool)] bool bInheritHandles,
+        uint dwCreationFlags,
+        nint lpEnvironment,
+        string? lpCurrentDirectory,
+        ref StartupInfoW lpStartupInfo,
+        out ProcessInformation lpProcessInformation);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateProcessW(
         string? lpApplicationName,
         [In, Out] char[] lpCommandLine,
         nint lpProcessAttributes,

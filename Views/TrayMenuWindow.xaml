@@ -5,415 +5,195 @@
     Title="AegisX Tray Menu">
 
     <Grid
-        x:Name="RootContainer"
+        x:Name="RootHost"
         Margin="0"
-        Background="Transparent"
+        HorizontalAlignment="Stretch"
+        VerticalAlignment="Stretch"
+        Background="{ThemeResource SurfaceContainerBrush}"
+        PointerEntered="OnPrimaryPointerEntered"
+        PointerExited="OnPrimaryPointerExited"
+        PointerMoved="OnPrimaryPointerMoved"
         PreviewKeyDown="OnRootPreviewKeyDown">
-        <Grid.Resources>
-            <Style x:Key="TrayMenuItemButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="Transparent" />
-                <Setter Property="BorderBrush" Value="Transparent" />
-                <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="Padding" Value="10,8" />
-                <Setter Property="HorizontalAlignment" Value="Stretch" />
-                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                <Setter Property="CornerRadius" Value="6" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border
-                                x:Name="RootBorder"
-                                Padding="{TemplateBinding Padding}"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="{TemplateBinding CornerRadius}">
-                                <VisualStateManager.VisualStateGroups>
-                                    <VisualStateGroup x:Name="CommonStates">
-                                        <VisualState x:Name="Normal" />
-                                        <VisualState x:Name="PointerOver">
-                                            <VisualState.Setters>
-                                                <Setter Target="RootBorder.Background" Value="{ThemeResource CardHoverBrush}" />
-                                            </VisualState.Setters>
-                                        </VisualState>
-                                        <VisualState x:Name="Pressed">
-                                            <VisualState.Setters>
-                                                <Setter Target="RootBorder.Background" Value="{ThemeResource CardPressedBrush}" />
-                                            </VisualState.Setters>
-                                        </VisualState>
-                                        <VisualState x:Name="Disabled">
-                                            <VisualState.Setters>
-                                                <Setter Target="ContentPresenter.Opacity" Value="0.5" />
-                                            </VisualState.Setters>
-                                        </VisualState>
-                                    </VisualStateGroup>
-                                </VisualStateManager.VisualStateGroups>
-                                <ContentPresenter
-                                    x:Name="ContentPresenter"
-                                    HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                    VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                                    Content="{TemplateBinding Content}"
-                                    ContentTemplate="{TemplateBinding ContentTemplate}" />
-                            </Border>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
 
-            <Style x:Key="TrayMenuDangerButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="Transparent" />
-                <Setter Property="BorderBrush" Value="Transparent" />
-                <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="Padding" Value="10,8" />
-                <Setter Property="HorizontalAlignment" Value="Stretch" />
-                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                <Setter Property="CornerRadius" Value="6" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border
-                                x:Name="RootBorder"
-                                Padding="{TemplateBinding Padding}"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="{TemplateBinding CornerRadius}">
-                                <VisualStateManager.VisualStateGroups>
-                                    <VisualStateGroup x:Name="CommonStates">
-                                        <VisualState x:Name="Normal" />
-                                        <VisualState x:Name="PointerOver">
-                                            <VisualState.Setters>
-                                                <Setter Target="RootBorder.Background" Value="{ThemeResource BlockedHoverBrush}" />
-                                            </VisualState.Setters>
-                                        </VisualState>
-                                        <VisualState x:Name="Pressed">
-                                            <VisualState.Setters>
-                                                <Setter Target="RootBorder.Background" Value="{ThemeResource BlockedPressedBrush}" />
-                                            </VisualState.Setters>
-                                        </VisualState>
-                                        <VisualState x:Name="Disabled">
-                                            <VisualState.Setters>
-                                                <Setter Target="ContentPresenter.Opacity" Value="0.5" />
-                                            </VisualState.Setters>
-                                        </VisualState>
-                                    </VisualStateGroup>
-                                </VisualStateManager.VisualStateGroups>
-                                <ContentPresenter
-                                    x:Name="ContentPresenter"
-                                    HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                    VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                                    Content="{TemplateBinding Content}"
-                                    ContentTemplate="{TemplateBinding ContentTemplate}" />
-                            </Border>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-        </Grid.Resources>
-
+        <!--  PRIMARY MENU (148px wide, 3px padding, 24px rows)  -->
         <Border
-            x:Name="MenuCardBorder"
-            MinWidth="288"
-            Width="288"
+            x:Name="PrimaryMenuBorder"
             Margin="0"
-            HorizontalAlignment="Left"
-            VerticalAlignment="Top"
-            Padding="6"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch"
+            Padding="3"
             Background="{ThemeResource SurfaceContainerBrush}"
             BorderBrush="{ThemeResource OutlineBrush}"
-            BorderThickness="0"
-            CornerRadius="0">
-            <StackPanel Spacing="2">
-                <!--  Live Status Header  -->
-                <Grid Padding="10,8,10,7" ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <FontIcon
-                        Grid.Column="0"
-                        VerticalAlignment="Center"
-                        FontSize="14"
-                        Foreground="{ThemeResource PrimaryBrush}"
-                        Glyph="&#xEA18;" />
-
-                    <StackPanel Grid.Column="1" Spacing="1">
+            BorderThickness="1"
+            CornerRadius="8">
+            <StackPanel Background="Transparent" Spacing="0">
+                <!--  Row 1: Open AegisX  -->
+                <Button
+                    x:Name="BtnOpenAegis"
+                    Click="OnOpenAppClick"
+                    PointerEntered="OnNonSubmenuRowPointerEntered"
+                    Style="{StaticResource CompactTrayRowStyle}">
+                    <Grid ColumnSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Ellipse
+                            x:Name="ConnectionDot"
+                            Grid.Column="0"
+                            Width="6"
+                            Height="6"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Fill="{ThemeResource AllowedBrush}" />
                         <TextBlock
-                            FontSize="12"
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            FontSize="11"
                             FontWeight="SemiBold"
                             Foreground="{ThemeResource OnSurfaceBrush}"
-                            Text="AegisX" />
-                        <TextBlock
-                            x:Name="StatusDetailText"
+                            Text="Open AegisX"
+                            TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                </Button>
+
+                <Rectangle
+                    Height="1"
+                    Margin="4,2"
+                    Fill="{ThemeResource OutlineBrush}" />
+
+                <!--  Row 2: Projects  -->
+                <Button
+                    x:Name="BtnProjects"
+                    Click="OnProjectsToggleClick"
+                    PointerEntered="OnProjectsPointerEntered"
+                    Style="{StaticResource CompactTrayRowStyle}">
+                    <Grid ColumnSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon
+                            Grid.Column="0"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
                             FontSize="11"
                             Foreground="{ThemeResource OnSurfaceVariantBrush}"
-                            Text="Daemon Connecting..."
+                            Glyph="&#xE8B7;" />
+                        <TextBlock
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            FontSize="11"
+                            Foreground="{ThemeResource OnSurfaceBrush}"
+                            Text="Projects"
                             TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-
-                    <Border
-                        x:Name="StatusBadge"
-                        Grid.Column="2"
-                        Padding="7,2"
-                        VerticalAlignment="Center"
-                        Background="{ThemeResource AllowedContainerBrush}"
-                        CornerRadius="999">
-                        <TextBlock
-                            x:Name="StatusBadgeText"
-                            FontSize="10"
-                            FontWeight="SemiBold"
-                            Foreground="{ThemeResource OnAllowedContainerBrush}"
-                            Text="Active" />
-                    </Border>
-                </Grid>
-
-                <Border
-                    Height="1"
-                    Margin="6,2,6,4"
-                    Background="{ThemeResource OutlineBrush}" />
-
-                <!--  Open AegisX  -->
-                <Button
-                    x:Name="OpenAppButton"
-                    Click="OnOpenAppClick"
-                    Style="{StaticResource TrayMenuItemButtonStyle}">
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="16" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
                         <FontIcon
-                            Grid.Column="0"
-                            VerticalAlignment="Center"
-                            FontSize="13"
-                            Foreground="{ThemeResource PrimaryBrush}"
-                            Glyph="&#xE8A7;" />
-                        <TextBlock
-                            Grid.Column="1"
-                            VerticalAlignment="Center"
-                            FontSize="13"
-                            FontWeight="SemiBold"
-                            Foreground="{ThemeResource OnSurfaceBrush}"
-                            Text="Open AegisX" />
-                    </Grid>
-                </Button>
-
-                <!--  CLI Guard Dropdown Policy Selector  -->
-                <Button
-                    x:Name="CliGuardDropdownButton"
-                    Click="OnToggleCliGuardDropdownClick"
-                    Style="{StaticResource TrayMenuItemButtonStyle}">
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="16" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <FontIcon
-                            Grid.Column="0"
-                            VerticalAlignment="Center"
-                            FontSize="13"
-                            Foreground="{ThemeResource OnSurfaceVariantBrush}"
-                            Glyph="&#xE72E;" />
-                        <TextBlock
-                            Grid.Column="1"
-                            VerticalAlignment="Center"
-                            FontSize="13"
-                            Foreground="{ThemeResource OnSurfaceBrush}"
-                            Text="Block Agents Policy" />
-                        <Border
-                            x:Name="CliModeBadge"
+                            x:Name="ProjectsChevron"
                             Grid.Column="2"
-                            Padding="7,1"
+                            HorizontalAlignment="Center"
                             VerticalAlignment="Center"
-                            Background="{ThemeResource SurfaceContainerLowBrush}"
-                            CornerRadius="999">
-                            <TextBlock
-                                x:Name="CliModeBadgeText"
-                                FontSize="10"
-                                FontWeight="SemiBold"
-                                Foreground="{ThemeResource OnSurfaceVariantBrush}"
-                                Text="Allow" />
-                        </Border>
-                        <FontIcon
-                            x:Name="CliModeChevron"
-                            Grid.Column="3"
-                            VerticalAlignment="Center"
-                            FontSize="10"
+                            FontSize="9"
                             Foreground="{ThemeResource OnSurfaceVariantBrush}"
-                            Glyph="&#xE70D;" />
+                            Glyph="&#xE76C;" />
                     </Grid>
                 </Button>
 
-                <Border
-                    x:Name="CliModeOptionsPanel"
-                    Margin="14,2,2,4"
-                    Padding="8,2,0,2"
-                    BorderBrush="{ThemeResource OutlineBrush}"
-                    BorderThickness="2,0,0,0"
-                    Visibility="Collapsed">
-                    <StackPanel Spacing="2">
-                        <Button
-                            x:Name="PolicyAllowButton"
-                            Padding="8,6"
-                            Click="OnSelectCliModeClick"
-                            Style="{StaticResource TrayMenuItemButtonStyle}"
-                            Tag="Allow">
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Ellipse
-                                    Grid.Column="0"
-                                    Width="7"
-                                    Height="7"
-                                    VerticalAlignment="Center"
-                                    Fill="{ThemeResource AllowedBrush}" />
-                                <TextBlock
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    FontSize="12"
-                                    Foreground="{ThemeResource OnSurfaceBrush}"
-                                    Text="Allow" />
-                                <FontIcon
-                                    x:Name="PolicyAllowCheck"
-                                    Grid.Column="2"
-                                    VerticalAlignment="Center"
-                                    FontSize="11"
-                                    Foreground="{ThemeResource PrimaryBrush}"
-                                    Glyph="&#xE73E;" />
-                            </Grid>
-                        </Button>
-
-                        <Button
-                            x:Name="PolicyAskUserButton"
-                            Padding="8,6"
-                            Click="OnSelectCliModeClick"
-                            Style="{StaticResource TrayMenuItemButtonStyle}"
-                            Tag="AskUser">
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Ellipse
-                                    Grid.Column="0"
-                                    Width="7"
-                                    Height="7"
-                                    VerticalAlignment="Center"
-                                    Fill="{ThemeResource AskBrush}" />
-                                <TextBlock
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    FontSize="12"
-                                    Foreground="{ThemeResource OnSurfaceBrush}"
-                                    Text="Ask User" />
-                                <FontIcon
-                                    x:Name="PolicyAskUserCheck"
-                                    Grid.Column="2"
-                                    VerticalAlignment="Center"
-                                    FontSize="11"
-                                    Foreground="{ThemeResource PrimaryBrush}"
-                                    Glyph="&#xE73E;"
-                                    Visibility="Collapsed" />
-                            </Grid>
-                        </Button>
-
-                        <Button
-                            x:Name="PolicyBlockButton"
-                            Padding="8,6"
-                            Click="OnSelectCliModeClick"
-                            Style="{StaticResource TrayMenuItemButtonStyle}"
-                            Tag="Block">
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Ellipse
-                                    Grid.Column="0"
-                                    Width="7"
-                                    Height="7"
-                                    VerticalAlignment="Center"
-                                    Fill="{ThemeResource BlockedBrush}" />
-                                <TextBlock
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    FontSize="12"
-                                    Foreground="{ThemeResource OnSurfaceBrush}"
-                                    Text="Block" />
-                                <FontIcon
-                                    x:Name="PolicyBlockCheck"
-                                    Grid.Column="2"
-                                    VerticalAlignment="Center"
-                                    FontSize="11"
-                                    Foreground="{ThemeResource PrimaryBrush}"
-                                    Glyph="&#xE73E;"
-                                    Visibility="Collapsed" />
-                            </Grid>
-                        </Button>
-                    </StackPanel>
-                </Border>
-
-                <!--  Settings  -->
+                <!--  Row 3: Agents Policy  -->
                 <Button
-                    x:Name="SettingsButton"
-                    Click="OnOpenSettingsClick"
-                    Style="{StaticResource TrayMenuItemButtonStyle}">
-                    <Grid ColumnSpacing="10">
+                    x:Name="BtnPolicy"
+                    Click="OnPolicyToggleClick"
+                    PointerEntered="OnPolicyPointerEntered"
+                    Style="{StaticResource CompactTrayRowStyle}">
+                    <Grid ColumnSpacing="6">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon
+                            Grid.Column="0"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            FontSize="11"
+                            Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                            Glyph="&#xEA18;" />
+                        <TextBlock
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            FontSize="11"
+                            Foreground="{ThemeResource OnSurfaceBrush}"
+                            Text="Agents Policy"
+                            TextTrimming="CharacterEllipsis" />
+                        <FontIcon
+                            x:Name="PolicyChevron"
+                            Grid.Column="2"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            FontSize="9"
+                            Foreground="{ThemeResource OnSurfaceVariantBrush}"
+                            Glyph="&#xE76C;" />
+                    </Grid>
+                </Button>
+
+                <!--  Row 4: Settings  -->
+                <Button
+                    x:Name="BtnSettings"
+                    Click="OnOpenSettingsClick"
+                    PointerEntered="OnNonSubmenuRowPointerEntered"
+                    Style="{StaticResource CompactTrayRowStyle}">
+                    <Grid ColumnSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="12" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <FontIcon
                             Grid.Column="0"
+                            HorizontalAlignment="Center"
                             VerticalAlignment="Center"
-                            FontSize="13"
+                            FontSize="11"
                             Foreground="{ThemeResource OnSurfaceVariantBrush}"
                             Glyph="&#xE713;" />
                         <TextBlock
                             Grid.Column="1"
                             VerticalAlignment="Center"
-                            FontSize="13"
+                            FontSize="11"
                             Foreground="{ThemeResource OnSurfaceBrush}"
-                            Text="Settings" />
+                            Text="Settings"
+                            TextTrimming="CharacterEllipsis" />
                     </Grid>
                 </Button>
 
-                <Border
+                <Rectangle
                     Height="1"
-                    Margin="6,4,6,4"
-                    Background="{ThemeResource OutlineBrush}" />
+                    Margin="4,2"
+                    Fill="{ThemeResource OutlineBrush}" />
 
-                <!--  Exit AegisX  -->
+                <!--  Row 5: Exit  -->
                 <Button
-                    x:Name="ExitAppButton"
+                    x:Name="BtnExit"
                     Click="OnExitAppClick"
-                    Style="{StaticResource TrayMenuDangerButtonStyle}">
-                    <Grid ColumnSpacing="10">
+                    PointerEntered="OnNonSubmenuRowPointerEntered"
+                    Style="{StaticResource CompactTrayDangerRowStyle}">
+                    <Grid ColumnSpacing="6">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="12" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <FontIcon
                             Grid.Column="0"
+                            HorizontalAlignment="Center"
                             VerticalAlignment="Center"
-                            FontSize="13"
-                            Foreground="{ThemeResource BlockedBrush}"
+                            FontSize="11"
+                            Foreground="{ThemeResource OnSurfaceVariantBrush}"
                             Glyph="&#xE7E8;" />
                         <TextBlock
                             Grid.Column="1"
                             VerticalAlignment="Center"
-                            FontSize="13"
-                            Foreground="{ThemeResource BlockedBrush}"
-                            Text="Exit AegisX" />
+                            FontSize="11"
+                            Foreground="{ThemeResource OnSurfaceBrush}"
+                            Text="Exit"
+                            TextTrimming="CharacterEllipsis" />
                     </Grid>
                 </Button>
             </StackPanel>

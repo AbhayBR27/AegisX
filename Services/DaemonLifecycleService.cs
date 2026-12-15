@@ -354,12 +354,15 @@ public sealed class DaemonLifecycleService : IDisposable
     {
         DisableAutoRestart();
 
+        long overallDeadline = Environment.TickCount64 + 2000;
+        bool shutdownAcked = false;
         if (pipeClient is { IsConnected: true })
         {
             try
             {
-                using var shutdownCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(350));
-                _ = await pipeClient.SendDaemonShutdownAsync(shutdownCts.Token).ConfigureAwait(false);
+                using var shutdownCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(2000));
+                var ack = await pipeClient.SendDaemonShutdownAsync(shutdownCts.Token).ConfigureAwait(false);
+                shutdownAcked = ack.Ok;
             }
             catch
             {
@@ -367,15 +370,23 @@ public sealed class DaemonLifecycleService : IDisposable
         }
 
         int currentSession = Process.GetCurrentProcess().SessionId;
-        long deadline = Environment.TickCount64 + 550;
-        while (Environment.TickCount64 < deadline)
+        if (!shutdownAcked && HasSessionDaemonProcess(currentSession))
+        {
+            int remainingBudget = (int)Math.Clamp(overallDeadline - Environment.TickCount64, 400, 2000);
+            shutdownAcked = await TrySendFallbackShutdownIpcAsync(remainingBudget).ConfigureAwait(false);
+        }
+
+        long pollDeadline = shutdownAcked
+            ? Math.Max(overallDeadline, Environment.TickCount64 + 350)
+            : overallDeadline;
+        while (Environment.TickCount64 < pollDeadline)
         {
             if (!HasSessionDaemonProcess(currentSession))
             {
                 break;
             }
 
-            await Task.Delay(50).ConfigureAwait(false);
+            await Task.Delay(35).ConfigureAwait(false);
         }
 
         try
@@ -414,6 +425,32 @@ public sealed class DaemonLifecycleService : IDisposable
         }
 
         CleanupOwnedHandlesUnlocked();
+    }
+
+    private async Task<bool> TrySendFallbackShutdownIpcAsync(int timeoutMs = 2000)
+    {
+        try
+        {
+            var rawEndpoint = string.IsNullOrWhiteSpace(_activeEndpoint)
+                ? PipeEndpointHelper.ResolveEndpoint(PipeEndpointHelper.DefaultEndpoint, scopeByUserSid: true)
+                : _activeEndpoint;
+            var pipeName = PipeEndpointHelper.ExtractPipeName(rawEndpoint);
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(Math.Clamp(timeoutMs, 250, 2000)));
+            using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(300, cts.Token).ConfigureAwait(false);
+
+            using var ndjson = new NdjsonPipeStream(pipe, leaveOpen: false);
+            var env = IpcEnvelope.Create(IpcMessageTypes.DaemonShutdown, new EmptyPayload());
+            await ndjson.WriteEnvelopeAsync(env, cts.Token).ConfigureAwait(false);
+            var reply = await ndjson.ReadEnvelopeAsync(cts.Token).ConfigureAwait(false);
+            var ack = reply?.DeserializePayload<IpcAckResponse>();
+            return ack?.Ok == true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static bool HasSessionDaemonProcess(int sessionId)

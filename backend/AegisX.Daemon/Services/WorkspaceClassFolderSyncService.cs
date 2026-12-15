@@ -349,18 +349,20 @@ public sealed class WorkspaceClassFolderSyncService
         sb.AppendLine($"- **Project:** {workspace.Name} (`{workspace.Path}`)");
         sb.AppendLine($"- **Project Guard:** `{(workspace.IsGuardAttached ? "Attached" : "Detached")}`");
         sb.AppendLine($"- **Agent Guard:** `{(agent.GuardAttached ? "Attached" : "Detached")}`");
+        sb.AppendLine($"- **Override Project Basic Rules:** `{(agent.OverrideBasicRules ? "Enabled" : "Inherited from Project")}`");
         sb.AppendLine();
-        sb.AppendLine("## Configured Tool Rules");
+        sb.AppendLine("## Agent Command Rules");
         sb.AppendLine();
-        sb.AppendLine("| Tool | Decision | Source |");
+        sb.AppendLine("| Command Rule | Decision | Source |");
         sb.AppendLine("| :--- | :--- | :--- |");
 
         foreach (var perm in agent.Permissions)
         {
-            var source = ToolActionMapper.IsBasicRuleTool(perm.Tool) && !perm.IsCustomized
+            var canonical = ToolActionMapper.NormalizeTool(perm.Tool);
+            var source = ToolActionMapper.IsBasicRuleTool(canonical) && !agent.OverrideBasicRules && !perm.IsCustomized
                 ? "Inherited from Basic Rules"
                 : "Customized for agent";
-            sb.AppendLine($"| `{ToolActionMapper.NormalizeTool(perm.Tool)}` | **{perm.Decision}** | {source} |");
+            sb.AppendLine($"| `{canonical}` | **{perm.Decision}** | {source} |");
         }
 
         sb.AppendLine();
@@ -418,6 +420,7 @@ public sealed class WorkspaceClassFolderSyncService
                 name = a.Name,
                 shortName = a.ShortName,
                 guardAttached = a.GuardAttached,
+                overrideBasicRules = a.OverrideBasicRules,
                 permissions = a.Permissions.Select(p => new
                 {
                     tool = ToolActionMapper.NormalizeTool(p.Tool),
