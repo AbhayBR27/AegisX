@@ -1,0 +1,48 @@
+<UserControl
+    x:Class="AegisX.Controls.AegisLogoMark"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsHitTestVisible="False">
+
+    <Viewbox x:Name="LogoViewbox" Stretch="Uniform">
+        <Canvas Width="224" Height="224">
+            <Canvas Canvas.Left="-16" Canvas.Top="-15">
+                <Path
+                    x:Name="OuterShieldPath"
+                    Data="M128,24 L210,55.6 L210,123.5 C210,177.3 174.4,214.1 128,230 C81.6,214.1 46,177.3 46,123.5 L46,55.6 Z"
+                    StrokeEndLineCap="Round"
+                    StrokeLineJoin="Round"
+                    StrokeStartLineCap="Round"
+                    StrokeThickness="6.5" />
+
+                <Path
+                    x:Name="InnerShieldPath"
+                    Data="M128,39.2 L194.8,65.2 L194.8,122.8 C194.8,168.0 165.3,199.3 128,213.6 C90.7,199.3 61.2,168.0 61.2,122.8 L61.2,65.2 Z"
+                    StrokeEndLineCap="Round"
+                    StrokeLineJoin="Round"
+                    StrokeStartLineCap="Round"
+                    StrokeThickness="3.2" />
+
+                <Line
+                    x:Name="XSlashPrimary"
+                    StrokeEndLineCap="Round"
+                    StrokeStartLineCap="Round"
+                    StrokeThickness="8.4"
+                    X1="100"
+                    X2="156"
+                    Y1="96"
+                    Y2="156" />
+
+                <Line
+                    x:Name="XSlashAccent"
+                    StrokeEndLineCap="Round"
+                    StrokeStartLineCap="Round"
+                    StrokeThickness="8.4"
+                    X1="156"
+                    X2="100"
+                    Y1="96"
+                    Y2="156" />
+            </Canvas>
+        </Canvas>
+    </Viewbox>
+</UserControl>

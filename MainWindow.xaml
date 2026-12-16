@@ -2,6 +2,7 @@
     x:Class="AegisX.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AegisX.Controls"
     Title="AegisX — Developer Security Console">
 
     <Grid x:Name="RootGrid" Background="{ThemeResource AegisBackgroundBrush}">
@@ -18,9 +19,11 @@
               BorderBrush="{ThemeResource AegisBorderBrush}"
               BorderThickness="0,0,0,1"
               Padding="14,0">
-            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Image Source="ms-appx:///aegis-logo.ico" Width="16" Height="16" />
-                <TextBlock Text="AegisX — Developer Security Console"
+            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                <controls:AegisLogoMark MarkSize="18" />
+                <controls:AegisWordmark WordSize="12.5" VerticalAlignment="Center" />
+                <TextBlock Text="— Developer Security Console"
+                           VerticalAlignment="Center"
                            FontFamily="{StaticResource AegisSansFont}"
                            FontSize="12"
                            Foreground="{ThemeResource OnSurfaceVariantBrush}" />
@@ -28,7 +31,7 @@
         </Grid>
 
         <!-- Main App Shell: 220 DIP Left Rail + Fluid Content Frame -->
-        <Grid Grid.Row="1">
+        <Grid x:Name="AppShellHost" Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="220" />
                 <ColumnDefinition Width="*" />
@@ -47,20 +50,12 @@
 
                 <!-- Brand Header -->
                 <Border Grid.Row="0"
-                        Padding="16"
+                        Padding="16,14"
                         BorderBrush="{ThemeResource AegisBorderBrush}"
                         BorderThickness="0,0,0,1">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Border Width="28" Height="28"
-                                CornerRadius="6"
-                                Background="{ThemeResource SurfaceContainerHighBrush}"
-                                BorderBrush="{ThemeResource OutlineVariantBrush}"
-                                BorderThickness="1">
-                            <Image Source="ms-appx:///aegis-logo.ico" Width="20" Height="20" />
-                        </Border>
-                        <TextBlock Text="AegisX"
-                                   VerticalAlignment="Center"
-                                   Style="{StaticResource TitleMdStyle}" />
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <controls:AegisLogoMark MarkSize="28" />
+                        <controls:AegisWordmark WordSize="19" VerticalAlignment="Center" />
                     </StackPanel>
                 </Border>
 
@@ -167,5 +162,11 @@
                 <Frame x:Name="ContentFrame" Grid.Row="1" />
             </Grid>
         </Grid>
+
+        <!-- GPU-Composited Launch Intro Animation Overlay (0% idle CPU/GPU once collapsed) -->
+        <controls:LaunchSplashOverlay
+            x:Name="LaunchSplashOverlay"
+            Grid.RowSpan="2"
+            Visibility="Collapsed" />
     </Grid>
 </Window>

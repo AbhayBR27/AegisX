@@ -16,6 +16,7 @@ using AegisX.ViewModels;
 using AegisX.Views;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
@@ -37,6 +38,7 @@ public partial class App : Application
     private static TrayMenuWindow? _trayMenuWindow;
     private static TrayParentGuardPopupWindow? _activeTrayParentGuardPopup;
     private static bool _isConfirmingTrayParentGuard;
+    private static bool _hasPresentedInitialWindow;
     private static CancellationTokenSource? _activationPipeCts;
     private static Task? _activationPipeTask;
 
@@ -108,7 +110,7 @@ public partial class App : Application
             bool isStartupLaunch = IsHeadlessStartupLaunch();
             if (!isStartupLaunch)
             {
-                ShowOrRestoreMainWindow();
+                ShowOrRestoreMainWindow(isFreshLaunch: true);
             }
 
             // Non-blocking startup: start/connect AegisX.Daemon and open IPC stream asynchronously.
@@ -404,12 +406,20 @@ public partial class App : Application
         }
     }
 
-    public static void ShowOrRestoreMainWindow(NavSection? navigateTo = null, bool openAddProjectDialog = false)
+    public static void ShowOrRestoreMainWindow(
+        NavSection? navigateTo = null,
+        bool openAddProjectDialog = false,
+        bool isFreshLaunch = false)
     {
         if (_isShuttingDown || ViewModel is null)
         {
             return;
         }
+
+        bool wasHiddenOrNew = MainWindowInstance is null
+            || !MainWindowInstance.AppWindow.IsVisible
+            || (MainWindowInstance.AppWindow.Presenter is OverlappedPresenter overlapped
+                && overlapped.State == OverlappedPresenterState.Minimized);
 
         if (MainWindowInstance is null)
         {
@@ -429,6 +439,17 @@ public partial class App : Application
         else if (openAddProjectDialog)
         {
             MainWindowInstance.NavigateTo(NavSection.ProjectsRules);
+        }
+
+        if (wasHiddenOrNew && !openAddProjectDialog)
+        {
+            bool effectiveFresh = isFreshLaunch && !_hasPresentedInitialWindow;
+            _hasPresentedInitialWindow = true;
+            MainWindowInstance.PlayLaunchIntro(effectiveFresh);
+        }
+        else
+        {
+            _hasPresentedInitialWindow = true;
         }
 
         MainWindowInstance.BringToForeground();

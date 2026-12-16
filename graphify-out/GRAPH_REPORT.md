@@ -1,16 +1,16 @@
 # Graph Report - AegisX  (2026-12-16)
 
 ## Corpus Check
-- 279 files · ~313,264 words
+- 289 files · ~324,288 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 10953 nodes · 23490 edges · 461 communities (435 shown, 26 thin omitted)
+- 11396 nodes · 24242 edges · 506 communities (478 shown, 28 thin omitted)
 - Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 40 edges (avg confidence: 0.81)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9a79bbad`
+- Built from commit: `c4b2906f`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -274,6 +274,7 @@
 - [[_COMMUNITY_Community 257|Community 257]]
 - [[_COMMUNITY_Community 262|Community 262]]
 - [[_COMMUNITY_Community 263|Community 263]]
+- [[_COMMUNITY_Community 264|Community 264]]
 - [[_COMMUNITY_Community 265|Community 265]]
 - [[_COMMUNITY_Community 266|Community 266]]
 - [[_COMMUNITY_Community 267|Community 267]]
@@ -281,9 +282,14 @@
 - [[_COMMUNITY_Community 269|Community 269]]
 - [[_COMMUNITY_Community 270|Community 270]]
 - [[_COMMUNITY_Community 271|Community 271]]
+- [[_COMMUNITY_Community 272|Community 272]]
+- [[_COMMUNITY_Community 273|Community 273]]
 - [[_COMMUNITY_Community 274|Community 274]]
 - [[_COMMUNITY_Community 275|Community 275]]
 - [[_COMMUNITY_Community 276|Community 276]]
+- [[_COMMUNITY_Community 277|Community 277]]
+- [[_COMMUNITY_Community 278|Community 278]]
+- [[_COMMUNITY_Community 279|Community 279]]
 - [[_COMMUNITY_Community 280|Community 280]]
 - [[_COMMUNITY_Community 281|Community 281]]
 - [[_COMMUNITY_Community 282|Community 282]]
@@ -293,8 +299,10 @@
 - [[_COMMUNITY_Community 286|Community 286]]
 - [[_COMMUNITY_Community 287|Community 287]]
 - [[_COMMUNITY_Community 288|Community 288]]
+- [[_COMMUNITY_Community 290|Community 290]]
 - [[_COMMUNITY_Community 291|Community 291]]
 - [[_COMMUNITY_Community 292|Community 292]]
+- [[_COMMUNITY_Community 293|Community 293]]
 - [[_COMMUNITY_Community 294|Community 294]]
 - [[_COMMUNITY_Community 295|Community 295]]
 - [[_COMMUNITY_Community 296|Community 296]]
@@ -311,6 +319,7 @@
 - [[_COMMUNITY_Community 307|Community 307]]
 - [[_COMMUNITY_Community 308|Community 308]]
 - [[_COMMUNITY_Community 309|Community 309]]
+- [[_COMMUNITY_Community 310|Community 310]]
 - [[_COMMUNITY_Community 311|Community 311]]
 - [[_COMMUNITY_Community 312|Community 312]]
 - [[_COMMUNITY_Community 313|Community 313]]
@@ -343,10 +352,13 @@
 - [[_COMMUNITY_Community 343|Community 343]]
 - [[_COMMUNITY_Community 344|Community 344]]
 - [[_COMMUNITY_Community 345|Community 345]]
+- [[_COMMUNITY_Community 346|Community 346]]
 - [[_COMMUNITY_Community 347|Community 347]]
 - [[_COMMUNITY_Community 348|Community 348]]
 - [[_COMMUNITY_Community 349|Community 349]]
+- [[_COMMUNITY_Community 350|Community 350]]
 - [[_COMMUNITY_Community 351|Community 351]]
+- [[_COMMUNITY_Community 352|Community 352]]
 - [[_COMMUNITY_Community 353|Community 353]]
 - [[_COMMUNITY_Community 354|Community 354]]
 - [[_COMMUNITY_Community 355|Community 355]]
@@ -357,6 +369,7 @@
 - [[_COMMUNITY_Community 361|Community 361]]
 - [[_COMMUNITY_Community 362|Community 362]]
 - [[_COMMUNITY_Community 363|Community 363]]
+- [[_COMMUNITY_Community 364|Community 364]]
 - [[_COMMUNITY_Community 365|Community 365]]
 - [[_COMMUNITY_Community 366|Community 366]]
 - [[_COMMUNITY_Community 367|Community 367]]
@@ -369,23 +382,37 @@
 - [[_COMMUNITY_Community 374|Community 374]]
 - [[_COMMUNITY_Community 375|Community 375]]
 - [[_COMMUNITY_Community 376|Community 376]]
+- [[_COMMUNITY_Community 377|Community 377]]
 - [[_COMMUNITY_Community 378|Community 378]]
 - [[_COMMUNITY_Community 379|Community 379]]
 - [[_COMMUNITY_Community 380|Community 380]]
 - [[_COMMUNITY_Community 381|Community 381]]
+- [[_COMMUNITY_Community 382|Community 382]]
 - [[_COMMUNITY_Community 383|Community 383]]
 - [[_COMMUNITY_Community 384|Community 384]]
+- [[_COMMUNITY_Community 385|Community 385]]
+- [[_COMMUNITY_Community 386|Community 386]]
 - [[_COMMUNITY_Community 387|Community 387]]
 - [[_COMMUNITY_Community 388|Community 388]]
 - [[_COMMUNITY_Community 389|Community 389]]
+- [[_COMMUNITY_Community 390|Community 390]]
 - [[_COMMUNITY_Community 391|Community 391]]
 - [[_COMMUNITY_Community 392|Community 392]]
 - [[_COMMUNITY_Community 393|Community 393]]
+- [[_COMMUNITY_Community 394|Community 394]]
 - [[_COMMUNITY_Community 395|Community 395]]
+- [[_COMMUNITY_Community 396|Community 396]]
+- [[_COMMUNITY_Community 397|Community 397]]
+- [[_COMMUNITY_Community 398|Community 398]]
+- [[_COMMUNITY_Community 399|Community 399]]
+- [[_COMMUNITY_Community 400|Community 400]]
 - [[_COMMUNITY_Community 401|Community 401]]
 - [[_COMMUNITY_Community 402|Community 402]]
 - [[_COMMUNITY_Community 403|Community 403]]
+- [[_COMMUNITY_Community 404|Community 404]]
+- [[_COMMUNITY_Community 405|Community 405]]
 - [[_COMMUNITY_Community 406|Community 406]]
+- [[_COMMUNITY_Community 407|Community 407]]
 - [[_COMMUNITY_Community 408|Community 408]]
 - [[_COMMUNITY_Community 409|Community 409]]
 - [[_COMMUNITY_Community 410|Community 410]]
@@ -406,6 +433,7 @@
 - [[_COMMUNITY_Community 425|Community 425]]
 - [[_COMMUNITY_Community 426|Community 426]]
 - [[_COMMUNITY_Community 427|Community 427]]
+- [[_COMMUNITY_Community 428|Community 428]]
 - [[_COMMUNITY_Community 429|Community 429]]
 - [[_COMMUNITY_Community 430|Community 430]]
 - [[_COMMUNITY_Community 431|Community 431]]
@@ -414,26 +442,44 @@
 - [[_COMMUNITY_Community 434|Community 434]]
 - [[_COMMUNITY_Community 435|Community 435]]
 - [[_COMMUNITY_Community 436|Community 436]]
+- [[_COMMUNITY_Community 437|Community 437]]
 - [[_COMMUNITY_Community 438|Community 438]]
+- [[_COMMUNITY_Community 439|Community 439]]
 - [[_COMMUNITY_Community 440|Community 440]]
+- [[_COMMUNITY_Community 441|Community 441]]
 - [[_COMMUNITY_Community 442|Community 442]]
 - [[_COMMUNITY_Community 443|Community 443]]
+- [[_COMMUNITY_Community 444|Community 444]]
 - [[_COMMUNITY_Community 445|Community 445]]
 - [[_COMMUNITY_Community 446|Community 446]]
+- [[_COMMUNITY_Community 447|Community 447]]
 - [[_COMMUNITY_Community 448|Community 448]]
 - [[_COMMUNITY_Community 449|Community 449]]
 - [[_COMMUNITY_Community 450|Community 450]]
 - [[_COMMUNITY_Community 451|Community 451]]
+- [[_COMMUNITY_Community 452|Community 452]]
+- [[_COMMUNITY_Community 454|Community 454]]
+- [[_COMMUNITY_Community 490|Community 490]]
 - [[_COMMUNITY_Community 491|Community 491]]
+- [[_COMMUNITY_Community 492|Community 492]]
+- [[_COMMUNITY_Community 493|Community 493]]
+- [[_COMMUNITY_Community 494|Community 494]]
+- [[_COMMUNITY_Community 495|Community 495]]
+- [[_COMMUNITY_Community 496|Community 496]]
+- [[_COMMUNITY_Community 497|Community 497]]
 - [[_COMMUNITY_Community 498|Community 498]]
 - [[_COMMUNITY_Community 499|Community 499]]
+- [[_COMMUNITY_Community 500|Community 500]]
 - [[_COMMUNITY_Community 501|Community 501]]
 - [[_COMMUNITY_Community 502|Community 502]]
+- [[_COMMUNITY_Community 503|Community 503]]
+- [[_COMMUNITY_Community 504|Community 504]]
+- [[_COMMUNITY_Community 512|Community 512]]
 
 ## God Nodes (most connected - your core abstractions)
-1. `XamlTypeInfoProvider` - 423 edges
-2. `XamlTypeInfoProvider` - 272 edges
-3. `XamlTypeInfoProvider` - 260 edges
+1. `XamlTypeInfoProvider` - 503 edges
+2. `XamlTypeInfoProvider` - 423 edges
+3. `XamlTypeInfoProvider` - 364 edges
 4. `MainViewModel` - 169 edges
 5. `String` - 168 edges
 6. `TrayMenuWindow` - 133 edges
@@ -461,7 +507,7 @@
 - **AegisX Named Pipe & Policy Enforcement Pipeline** — viewmodels_mainviewmodel_mainviewmodel, services_aegispipeclient_aegispipeclient, ipc_ipcrequestrouter_ipcrequestrouter, infrastructure_pipesecurityfactory_pipesecurityfactory, services_hardenedpolicyevaluator_hardenedpolicyevaluator, interception_mcpstdiointerceptor_mcpstdiointerceptor [EXTRACTED 0.95]
 - **Workspace Guardrail Vault & .agent-rules Sync** — aegisx_core_secureguardrailstore_secureguardrailstore, services_rulesnapshotcache_rulesnapshotcache, services_workspacepolicyservice_workspacepolicyservice, services_workspaceclassfoldersyncservice_workspaceclassfoldersyncservice, doc_schema_sql [EXTRACTED 0.95]
 
-## Communities (461 total, 26 thin omitted)
+## Communities (506 total, 28 thin omitted)
 
 ### Community 0 - "Community 0"
 Cohesion: 0.06
@@ -472,16 +518,16 @@ Cohesion: 0.06
 Nodes (29): AegisOptions, CancellationTokenSource, ConcurrentDictionary, IActiveProxyRepository, IAgentDiscoveryService, IAgentShimService, IApprovalQueueService, ICliExecutionGuardService (+21 more)
 
 ### Community 2 - "Community 2"
-Cohesion: 0.09
-Nodes (8): RuleTab, Storyboard, bool, PolicyRuleDecision, RoutedEventArgs, string, Task, ProjectsRulesPage
+Cohesion: 0.08
+Nodes (9): IBackNavigationHandler, RuleTab, Storyboard, bool, PolicyRuleDecision, RoutedEventArgs, string, Task (+1 more)
 
 ### Community 3 - "Community 3"
 Cohesion: 0.09
 Nodes (19): DateTimeOffset, DllImport, HashSet, ILogger, int, IntPtr, IReadOnlyList, List (+11 more)
 
 ### Community 4 - "Community 4"
-Cohesion: 0.10
-Nodes (19): DaemonHarness, FailingGrantSessionApprovalRepository, HardenedPolicyAndDaemonTests, bool, CancellationToken, DateTimeOffset, Fact, Func (+11 more)
+Cohesion: 0.16
+Nodes (11): HardenedPolicyAndDaemonTests, Fact, Func, IApprovalQueueService, InlineData, PendingApprovalDto, Task, TempDirectoryScope (+3 more)
 
 ### Community 5 - "Community 5"
 Cohesion: 0.08
@@ -501,7 +547,7 @@ Nodes (6): AgentMonitorPage, NavigationEventArgs, NotifyCollectionChangedEventAr
 
 ### Community 9 - "Community 9"
 Cohesion: 0.09
-Nodes (22): bool, ConcurrentDictionary, DateTimeOffset, Dictionary, IEnumerable, ILogger, int, IReadOnlyList (+14 more)
+Nodes (23): bool, ConcurrentDictionary, DateTimeOffset, Dictionary, IEnumerable, ILogger, int, IReadOnlyList (+15 more)
 
 ### Community 10 - "Community 10"
 Cohesion: 0.14
@@ -532,7 +578,7 @@ Cohesion: 0.08
 Nodes (38): AegisX.Backend.Tests, net8.0, Microsoft.NET.Sdk, AegisX, Microsoft.NET.Sdk, net8.0, Microsoft.NET.Sdk, Microsoft.NET.Sdk (+30 more)
 
 ### Community 17 - "Community 17"
-Cohesion: 0.13
+Cohesion: 0.12
 Nodes (4): Phase3ControlPlaneTests, Fact, RuleCacheSnapshot, Task
 
 ### Community 18 - "Community 18"
@@ -540,8 +586,8 @@ Cohesion: 0.17
 Nodes (12): ActiveProxyRecord, HashSet, IEnumerable, IReadOnlyDictionary, IReadOnlyList, ProcessLineageInfo, ProjectWorkspace, string (+4 more)
 
 ### Community 19 - "Community 19"
-Cohesion: 0.14
-Nodes (21): bool, CancellationToken, Func, IDaemonIpcClient, IDownstreamTransport, int, JsonElement, List (+13 more)
+Cohesion: 0.07
+Nodes (32): Phase4McpProxySecurityTests, StubDaemonClient, StubTransport, CancellationToken, Fact, Task, ValueTask, bool (+24 more)
 
 ### Community 20 - "Community 20"
 Cohesion: 0.18
@@ -601,11 +647,11 @@ Nodes (17): ApprovalOutcomeResult, CancellationToken, Dictionary, IIpcEventBroad
 
 ### Community 35 - "Community 35"
 Cohesion: 0.15
-Nodes (11): Phase4McpProxySecurityTests, StubDaemonClient, StubTransport, CancellationToken, Fact, Task, ValueTask, IDaemonClient (+3 more)
+Nodes (5): ContainerContentChangingEventArgs, ContentControl, Object, ContainerContentChangingEventArgs, Object
 
 ### Community 36 - "Community 36"
 Cohesion: 0.04
-Nodes (24): ActiveProxy, AgentItemViewModel, AgentMonitorPage_obj26_BindingsTracking, ListView, MainViewModel, NotifyCollectionChangedEventArgs, AegisX.Views, AgentMonitorPage_obj11_BindingsTracking (+16 more)
+Nodes (19): AgentItemViewModel, DependencyObject, ProjectOverviewCardItem, ProjectsRulesPage_obj68_BindingsTracking, String, ProjectsRulesPage_obj68_Bindings, ProjectsRulesPage_obj68_BindingsTracking, ProjectsRulesPage_obj94_BindingsTracking (+11 more)
 
 ### Community 37 - "Community 37"
 Cohesion: 0.15
@@ -636,8 +682,8 @@ Cohesion: 0.10
 Nodes (17): ActiveProxyRecord, bool, ConcurrentDictionary, DesktopAppTaskTracker, IActiveProxyRepository, IEnumerable, ILogger, IRuleSnapshotCache (+9 more)
 
 ### Community 44 - "Community 44"
-Cohesion: 0.10
-Nodes (25): buildTransitive/Microsoft.Windows.SDK.BuildTools.props, buildTransitive/Microsoft.Windows.SDK.BuildTools.targets, buildTransitive/Microsoft.WindowsAppSDK.Base.props, buildTransitive/Microsoft.WindowsAppSDK.Base.targets, build, type, build, type (+17 more)
+Cohesion: 0.05
+Nodes (8): AgentMonitorPage_obj26_BindingsTracking, AgentMonitorPage_obj26_BindingsTracking, bool, Button, int, AgentMonitorPage_obj26_Bindings, AgentMonitorPage_obj26_Bindings, IAgentMonitorPage_Bindings
 
 ### Community 45 - "Community 45"
 Cohesion: 0.11
@@ -668,8 +714,8 @@ Cohesion: 0.08
 Nodes (25): For /graphify add and --watch, For /graphify query, For the commit hook and native CLAUDE.md integration, For --update and --cluster-only, /graphify, Honesty Rules, Interpreter guard for subcommands, Part A - Structural extraction for code files (+17 more)
 
 ### Community 53 - "Community 53"
-Cohesion: 0.11
-Nodes (16): ApprovalResolveRequest, AgentAddRequest, AgentDeleteRequest, AgentMutationResponse, AgentUpdateRulesRequest, CancellationToken, CliApprovalDecisionRequest, CliExecutionMode (+8 more)
+Cohesion: 0.13
+Nodes (14): ApprovalResolveRequest, AgentDeleteRequest, AgentUpdateRulesRequest, CancellationToken, CliApprovalDecisionRequest, CliExecutionMode, CliExecutionModeStateDto, DetectedAgentsSnapshotDto (+6 more)
 
 ### Community 54 - "Community 54"
 Cohesion: 0.15
@@ -680,12 +726,12 @@ Cohesion: 0.13
 Nodes (13): AegisOptions, AgentConfig, ILogger, IReadOnlyList, JsonNode, JsonObject, JsonWriterOptions, ProjectWorkspace (+5 more)
 
 ### Community 56 - "Community 56"
-Cohesion: 0.11
-Nodes (17): IAsyncDisposable, Random, ActiveConnection, AegisPipeClient, bool, CancellationTokenSource, ConcurrentDictionary, DaemonLifecycleService (+9 more)
+Cohesion: 0.50
+Nodes (3): TimeSpan, TRequest, TResponse
 
 ### Community 57 - "Community 57"
-Cohesion: 0.07
-Nodes (21): AnonymousPipeDuplex, RecordingBroadcaster, TempDirectoryScope, int, VaultLockScope, IDisposable, CancellationToken, T (+13 more)
+Cohesion: 0.11
+Nodes (12): AnonymousPipeDuplex, RecordingBroadcaster, TempDirectoryScope, IDisposable, CancellationToken, T, Task, bool (+4 more)
 
 ### Community 58 - "Community 58"
 Cohesion: 0.13
@@ -716,20 +762,20 @@ Cohesion: 0.07
 Nodes (27): AgentDiscoveryWorker, CancellationToken, DetectedAgentDto, DetectedAgentsSnapshotDto, Dictionary, IAgentDiscoveryService, IApprovalQueueService, ICliExecutionGuardService (+19 more)
 
 ### Community 66 - "Community 66"
-Cohesion: 0.18
-Nodes (7): bool, ILogger, JsonSerializerOptions, JsonWriterOptions, Regex, string, WorkspaceClassFolderSyncService
+Cohesion: 0.08
+Nodes (25): buildTransitive/Microsoft.Windows.SDK.BuildTools.MSIX.props, buildTransitive/Microsoft.Windows.SDK.BuildTools.MSIX.targets, buildTransitive/Microsoft.WindowsAppSDK.Base.props, buildTransitive/Microsoft.WindowsAppSDK.Base.targets, buildTransitive/Microsoft.WindowsAppSDK.ML.props, buildTransitive/Microsoft.WindowsAppSDK.ML.targets, buildTransitive/Microsoft.WindowsAppSDK.Runtime.props, buildTransitive/Microsoft.WindowsAppSDK.Runtime.targets (+17 more)
 
 ### Community 67 - "Community 67"
 Cohesion: 0.21
 Nodes (9): ActiveProxyRecord, CancellationToken, DateTimeOffset, IReadOnlyList, SemaphoreSlim, SqliteConnectionFactory, Task, ActiveProxyRepository (+1 more)
 
 ### Community 68 - "Community 68"
-Cohesion: 0.13
-Nodes (13): CapturingLogger, RecordingBroadcaster, ThrowingRuleSnapshotCache, EventId, Exception, Func, LogLevel, T (+5 more)
+Cohesion: 0.23
+Nodes (9): CapturingLogger, EventId, Exception, Func, LogLevel, TState, EventId, LogLevel (+1 more)
 
 ### Community 69 - "Community 69"
 Cohesion: 0.14
-Nodes (10): AgentAddRequest, AgentApplySafePresetRequest, AgentGuardRequest, AgentMutationResponse, WorkspaceAutoGuardRequest, WorkspaceMutationResponse, WorkspaceRegisterRequest, WorkspaceSetGuardAttachedRequest (+2 more)
+Nodes (10): AgentApplySafePresetRequest, AgentGuardRequest, McpWrapperConfigRequest, McpWrapperConfigResponse, WorkspaceAutoGuardRequest, WorkspaceMutationResponse, WorkspaceRegisterRequest, WorkspaceSetGuardAttachedRequest (+2 more)
 
 ### Community 70 - "Community 70"
 Cohesion: 0.24
@@ -768,8 +814,8 @@ Cohesion: 0.25
 Nodes (6): CancellationToken, object, string, SynchronizedLineWriter, Task, ProxyDiagnosticLogger
 
 ### Community 79 - "Community 79"
-Cohesion: 0.20
-Nodes (7): ILogger, IWorkspaceGuardrailStore, long, object, RuleCacheSnapshot, long, RuleSnapshotCache
+Cohesion: 0.06
+Nodes (17): ActiveProxy, ActivityLogRowItem, AgentItemViewModel, CliApprovalPromptDto, Int32, ListView, MainViewModel, NotifyCollectionChangedEventArgs (+9 more)
 
 ### Community 80 - "Community 80"
 Cohesion: 0.15
@@ -780,12 +826,12 @@ Cohesion: 0.24
 Nodes (7): CancellationToken, ILogger, SqliteConnection, SqliteConnectionFactory, string, Task, SchemaBootstrapper
 
 ### Community 83 - "Community 83"
-Cohesion: 0.02
-Nodes (44): NotifyCollectionChangedEventArgs, ProjectOverviewCardItem, ProjectsRulesPage_obj88_BindingsTracking, ProjectsRulesPage_obj94_BindingsTracking, ProjectWorkspace, AegisX.Views, ProjectsRulesPage_obj104_BindingsTracking, ProjectsRulesPage_obj1_BindingsTracking (+36 more)
+Cohesion: 0.13
+Nodes (19): buildTransitive/Microsoft.Windows.AI.MachineLearning.props, buildTransitive/Microsoft.Windows.AI.MachineLearning.targets, lib/net8.0-windows10.0.17763.0/Microsoft.ML.OnnxRuntime.dll, lib/net8.0-windows10.0.17763.0/Microsoft.Windows.AI.MachineLearning.Projection.dll, System.Numerics.Tensors, related, build, compile (+11 more)
 
 ### Community 84 - "Community 84"
-Cohesion: 0.04
-Nodes (28): Boolean, Border, Brush, ContentControl, Control, Grid, ItemsControl, ItemsRepeater (+20 more)
+Cohesion: 0.03
+Nodes (38): AgentConfig, Boolean, Border, Brush, Control, Grid, ItemsControl, ItemsRepeater (+30 more)
 
 ### Community 85 - "Community 85"
 Cohesion: 0.26
@@ -820,16 +866,16 @@ Cohesion: 0.14
 Nodes (10): byte, DATA_BLOB, DllImport, int, JsonSerializerOptions, MarshalAs, string, uint (+2 more)
 
 ### Community 93 - "Community 93"
-Cohesion: 0.02
-Nodes (38): IDataTemplateComponent, IDataTemplateExtension, IXamlBindScopeDiagnostics, bool, Button, ContainerContentChangingEventArgs, DataContextChangedEventArgs, DependencyObject (+30 more)
+Cohesion: 0.01
+Nodes (49): IDataTemplateComponent, IDataTemplateExtension, IXamlBindScopeDiagnostics, bool, Button, ContainerContentChangingEventArgs, DataContextChangedEventArgs, Ellipse (+41 more)
 
 ### Community 94 - "Community 94"
 Cohesion: 0.17
 Nodes (8): ApprovalDialog, bool, KeyRoutedEventArgs, MainViewModel, RoutedEventArgs, Task, XamlRoot, Views/ApprovalDialog.xaml
 
 ### Community 95 - "Community 95"
-Cohesion: 0.05
-Nodes (26): ISettingsPage_Bindings, bool, Boolean, FrameworkElement, int, MainViewModel, Object, PropertyChangedEventArgs (+18 more)
+Cohesion: 0.14
+Nodes (9): ISettingsPage_Bindings, bool, int, MainViewModel, PropertyChangedEventArgs, SettingsPage_obj1_BindingsTracking, SettingsPage_obj1_Bindings, SettingsPage_obj1_BindingsTracking (+1 more)
 
 ### Community 96 - "Community 96"
 Cohesion: 0.20
@@ -848,20 +894,20 @@ Cohesion: 0.22
 Nodes (6): AegisOptions, int, NamedPipeServerStream, SupportedOSPlatform, PipeSecurityFactory, PipeSecurity
 
 ### Community 100 - "Community 100"
-Cohesion: 0.05
-Nodes (62): buildTransitive/Microsoft.WindowsAppSDK.props, buildTransitive/Microsoft.WindowsAppSDK.targets, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.ApplicationModel.DynamicDependency.Projection.dll, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.ApplicationModel.Resources.Projection.dll, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.ApplicationModel.WindowsAppRuntime.Projection.dll, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.AppLifecycle.Projection.dll, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.AppNotifications.Builder.Projection.dll, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.AppNotifications.Projection.dll (+54 more)
+Cohesion: 0.06
+Nodes (46): lib/net6.0-windows10.0.18362.0/Microsoft.Windows.ApplicationModel.DynamicDependency.Projection.dll, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.ApplicationModel.Resources.Projection.dll, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.ApplicationModel.WindowsAppRuntime.Projection.dll, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.AppLifecycle.Projection.dll, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.AppNotifications.Builder.Projection.dll, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.AppNotifications.Projection.dll, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.Management.Deployment.Projection.dll, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.PushNotifications.Projection.dll (+38 more)
 
 ### Community 101 - "Community 101"
-Cohesion: 0.03
-Nodes (17): AgentMonitorPage_obj49_BindingsTracking, Dictionary<string, InvokeFunctionDelegate>, AgentMonitorPage_obj49_BindingsTracking, bool, Button, CliApprovalPromptDto, Dictionary<string, InvokeFunctionDelegate>, Ellipse (+9 more)
+Cohesion: 0.06
+Nodes (9): AgentMonitorPage_obj49_BindingsTracking, Dictionary<string, InvokeFunctionDelegate>, Button, IValueConverter, StackPanel, AgentMonitorPage_obj49_Bindings, AgentMonitorPage_obj49_BindingsTracking, AgentMonitorPage_obj66_Bindings (+1 more)
 
 ### Community 102 - "Community 102"
 Cohesion: 0.22
 Nodes (6): CancellationToken, ILogger, Task, BackgroundService, TelemetryAuditChannel, TelemetryAuditWriterWorker
 
 ### Community 103 - "Community 103"
-Cohesion: 0.13
-Nodes (3): Dictionary<string, object>, Dictionary<string, string>, XamlUserType
+Cohesion: 0.07
+Nodes (14): DebuggerNonUserCodeAttribute, DefaultOverload, Dictionary<string, object>, Dictionary<string, string>, GeneratedCodeAttribute, IXamlType, App, XamlMetaDataProvider (+6 more)
 
 ### Community 104 - "Community 104"
 Cohesion: 0.27
@@ -880,8 +926,8 @@ Cohesion: 0.18
 Nodes (6): AgentApplySafePresetRequest, AgentGuardRequest, WorkspaceMutationResponse, WorkspaceRegisterRequest, WorkspaceSetGuardAttachedRequest, WorkspaceUpdateBasicRulesRequest
 
 ### Community 108 - "Community 108"
-Cohesion: 0.31
-Nodes (3): CancellationToken, Task, IDownstreamTransport
+Cohesion: 0.27
+Nodes (4): CancellationToken, Task, IAsyncDisposable, IDownstreamTransport
 
 ### Community 109 - "Community 109"
 Cohesion: 0.25
@@ -889,7 +935,7 @@ Nodes (7): commandName, dotnetRunMessages, environmentVariables, DOTNET_ENVIRONM
 
 ### Community 110 - "Community 110"
 Cohesion: 0.06
-Nodes (20): AgentMonitorPage_obj1_BindingsTracking, AgentMonitorPage_obj1_BindingsTracking, Boolean, ContentControl, Control, DropDownButton, Int32, ItemsControl (+12 more)
+Nodes (16): AgentMonitorPage_obj1_BindingsTracking, AgentMonitorPage_obj1_BindingsTracking, Boolean, ContentControl, Control, DropDownButton, ItemsControl, TelemetryCall (+8 more)
 
 ### Community 111 - "Community 111"
 Cohesion: 0.20
@@ -901,7 +947,7 @@ Nodes (3): McpProxyOptions, CliArgumentParser, CliParseResult
 
 ### Community 114 - "Community 114"
 Cohesion: 0.02
-Nodes (39): IProjectsRulesPage_Bindings, bool, Button, ContainerContentChangingEventArgs, DataContextChangedEventArgs, Ellipse, FrameworkElement, int (+31 more)
+Nodes (44): IProjectsRulesPage_Bindings, bool, Button, ContainerContentChangingEventArgs, ContentControl, DataContextChangedEventArgs, Ellipse, FrameworkElement (+36 more)
 
 ### Community 116 - "Community 116"
 Cohesion: 0.08
@@ -932,8 +978,8 @@ Cohesion: 0.29
 Nodes (6): AegisX Architectural Invariants Summary, AegisX Engineering & Graphify Rules, Build & Verification Gate, Mandatory Graphify Protocol (No External LLM API Keys Required), Non-Negotiable Security, Speed & Portability Rules, Source of Truth
 
 ### Community 124 - "Community 124"
-Cohesion: 0.18
-Nodes (4): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, Object, ApprovalDialog
+Cohesion: 0.11
+Nodes (8): PropertyChangedEventArgs, UIElement, NavigationEventArgs, NotifyCollectionChangedEventArgs, PropertyChangedEventArgs, TextChangedEventArgs, TimeSpan, UIElement
 
 ### Community 125 - "Community 125"
 Cohesion: 0.29
@@ -948,8 +994,8 @@ Cohesion: 0.50
 Nodes (3): AegisX.Proxy, int, ProxyOptions
 
 ### Community 128 - "Community 128"
-Cohesion: 0.27
-Nodes (4): Func, IReadOnlyList, JsonNode, JsonObject
+Cohesion: 0.15
+Nodes (8): Border, Brush, ProjectWorkspace, Shape, String, TextBlock, XamlBindingSetters, String
 
 ### Community 129 - "Community 129"
 Cohesion: 0.33
@@ -968,8 +1014,8 @@ Cohesion: 0.04
 Nodes (45): BuildConfiguration, CIncludeDirectories, ClIncludeFiles, CodeGenerationControlFlags, CompileMode, DisabledXamlOptionalChanges, DisableXbfGeneration, DisableXbfLineInfo (+37 more)
 
 ### Community 133 - "Community 133"
-Cohesion: 0.11
-Nodes (6): FakeProcessExecutionController, OrderingProcessController, DateTimeOffset, Dictionary, IReadOnlyList, IProcessExecutionController
+Cohesion: 0.10
+Nodes (6): FakeProcessExecutionController, OrderingProcessController, ThrowingRuleSnapshotCache, DateTimeOffset, Dictionary, IRuleSnapshotCache
 
 ### Community 134 - "Community 134"
 Cohesion: 0.50
@@ -988,20 +1034,24 @@ Cohesion: 0.50
 Nodes (3): For --cluster-only, For --update (incremental re-extraction), graphify reference: incremental update and cluster-only
 
 ### Community 138 - "Community 138"
-Cohesion: 0.06
-Nodes (19): ItemsRepeater, AgentConfig, ContentControl, ItemsControl, MainViewModel, PropertyChangedEventArgs, StackPanel, UIElement (+11 more)
+Cohesion: 0.05
+Nodes (22): ItemsRepeater, AgentConfig, ItemsControl, MainViewModel, NotifyCollectionChangedEventArgs, ProjectWorkspace, PropertyChangedEventArgs, StackPanel (+14 more)
+
+### Community 140 - "Community 140"
+Cohesion: 0.09
+Nodes (18): CompositionLinearGradientBrush, CompositionMaskBrush, CompositionSurfaceBrush, CompositionVisualSurface, Compositor, bool, Color, ElementTheme (+10 more)
 
 ### Community 143 - "Community 143"
-Cohesion: 0.18
-Nodes (7): TestFactories, AegisOptions, IEnumerable, IOptions, PolicyRuleDecision, ProjectWorkspace, IOptions
+Cohesion: 0.06
+Nodes (19): Brush, ContentControl, Control, DependencyObject, PolicyRuleDecision, Shape, ProjectsRulesPage_obj102_BindingsTracking, ProjectsRulesPage_obj104_BindingsTracking (+11 more)
 
 ### Community 147 - "Community 147"
-Cohesion: 0.03
-Nodes (30): AgentConfig, AgentItemViewModel, DependencyObject, MainViewModel, NotifyCollectionChangedEventArgs, ProjectOverviewCardItem, ProjectsRulesPage_obj68_BindingsTracking, ProjectWorkspace (+22 more)
+Cohesion: 0.11
+Nodes (6): ActivityLogRowItem, AgentMonitorPage_obj11_BindingsTracking, FontIcon, TelemetryDecision, TextBlock, AgentMonitorPage_obj11_Bindings
 
 ### Community 148 - "Community 148"
 Cohesion: 0.05
-Nodes (18): ActiveProxy, ListView, MainViewModel, NotifyCollectionChangedEventArgs, PropertyChangedEventArgs, AgentMonitorPage_obj11_BindingsTracking, AgentMonitorPage_obj1_BindingsTracking, AgentMonitorPage_obj26_BindingsTracking (+10 more)
+Nodes (19): ActiveProxy, ListView, MainViewModel, NotifyCollectionChangedEventArgs, PropertyChangedEventArgs, AegisX.Views, AgentMonitorPage_obj11_BindingsTracking, AgentMonitorPage_obj1_BindingsTracking (+11 more)
 
 ### Community 149 - "Community 149"
 Cohesion: 0.09
@@ -1024,48 +1074,52 @@ Cohesion: 0.11
 Nodes (13): bool, byte, CancellationToken, ConditionalWeakTable, HashSet, ILogger, int, object (+5 more)
 
 ### Community 154 - "Community 154"
-Cohesion: 0.07
-Nodes (32): buildTransitive/Microsoft.WindowsAppSDK.DWrite.props, buildTransitive/Microsoft.WindowsAppSDK.DWrite.targets, buildTransitive/Microsoft.WindowsAppSDK.ML.props, buildTransitive/Microsoft.WindowsAppSDK.ML.targets, buildTransitive/Microsoft.WindowsAppSDK.Runtime.props, buildTransitive/Microsoft.WindowsAppSDK.Runtime.targets, Microsoft.Windows.AI.MachineLearning, Microsoft.WindowsAppSDK.AI (+24 more)
+Cohesion: 0.10
+Nodes (25): buildTransitive/Microsoft.WindowsAppSDK.DWrite.props, buildTransitive/Microsoft.WindowsAppSDK.DWrite.targets, Microsoft.Web.WebView2, Microsoft.Windows.AI.MachineLearning, Microsoft.WindowsAppSDK.AI, Microsoft.WindowsAppSDK.Base, Microsoft.WindowsAppSDK.DWrite, Microsoft.WindowsAppSDK.Foundation (+17 more)
 
 ### Community 155 - "Community 155"
 Cohesion: 0.10
 Nodes (17): NotifyIconDataW, NotifyIconIdentifier, PointStruct, RectStruct, Action, bool, DllImport, int (+9 more)
+
+### Community 156 - "Community 156"
+Cohesion: 0.20
+Nodes (7): ILogger, IWorkspaceGuardrailStore, long, object, RuleCacheSnapshot, long, RuleSnapshotCache
 
 ### Community 157 - "Community 157"
 Cohesion: 0.19
 Nodes (4): AgentConfig, IReadOnlyCollection, ISet, ProjectWorkspace
 
 ### Community 158 - "Community 158"
-Cohesion: 0.11
-Nodes (16): FontIcon, Frame, MainWindow, bool, Button, DebuggerNonUserCodeAttribute, DependencyObject, FontIcon (+8 more)
+Cohesion: 0.06
+Nodes (22): FontIcon, Frame, LaunchSplashOverlay, AegisX, IMainWindow_Bindings, IMainWindow_BindingsScopeConnector, MainWindow, bool (+14 more)
 
 ### Community 159 - "Community 159"
 Cohesion: 0.40
 Nodes (5): runtime, assemblyVersion, fileVersion, AegisX.Proxy/1.0.0, AegisX.Proxy.dll
 
 ### Community 160 - "Community 160"
-Cohesion: 0.08
-Nodes (9): DashboardPage_obj1_BindingsTracking, DashboardKpis, MainViewModel, TelemetryCall, WindowActivatedEventArgs, DashboardPage_obj1_Bindings, DashboardPage_obj1_BindingsTracking, IDashboardPage_Bindings (+1 more)
+Cohesion: 0.10
+Nodes (11): DashboardPage_obj1_BindingsTracking, Boolean, Int32, ItemsControl, WindowActivatedEventArgs, AegisX.Views, DashboardPage_obj14_BindingsTracking, DashboardPage_obj1_Bindings (+3 more)
 
 ### Community 161 - "Community 161"
-Cohesion: 0.04
-Nodes (15): Boolean, Border, Grid, ItemsRepeater, ProjectsRulesPage_obj1_BindingsTracking, ProjectsRulesPage_obj68_BindingsTracking, ProjectsRulesPage_obj76_BindingsTracking, ToggleSwitch (+7 more)
+Cohesion: 0.03
+Nodes (20): Boolean, Border, Grid, ItemsRepeater, ProjectOverviewCardItem, ProjectsRulesPage_obj1_BindingsTracking, ProjectsRulesPage_obj94_BindingsTracking, ToggleSwitch (+12 more)
 
 ### Community 162 - "Community 162"
-Cohesion: 0.22
-Nodes (4): FakeDiscoveryService, CancellationToken, DetectedAgentDto, DetectedAgentsSnapshotDto
+Cohesion: 0.21
+Nodes (6): FakeDiscoveryService, CancellationToken, DetectedAgentDto, DetectedAgentsSnapshotDto, IReadOnlyList, T
 
 ### Community 163 - "Community 163"
-Cohesion: 0.11
-Nodes (8): ProjectsRulesPage_obj104_BindingsTracking, ProjectsRulesPage_obj3_BindingsTracking, ProjectsRulesPage_obj76_BindingsTracking, ProjectsRulesPage_obj88_BindingsTracking, WeakReference<ProjectsRulesPage_obj104_Bindings>, WeakReference<ProjectsRulesPage_obj3_Bindings>, WeakReference<ProjectsRulesPage_obj76_Bindings>, WeakReference<ProjectsRulesPage_obj88_Bindings>
+Cohesion: 0.13
+Nodes (14): Random, ActiveConnection, AegisPipeClient, bool, CancellationTokenSource, ConcurrentDictionary, DaemonLifecycleService, Exception (+6 more)
 
 ### Community 164 - "Community 164"
-Cohesion: 0.04
-Nodes (26): DefaultOverload, Dictionary<string, object>, Dictionary<string, string>, IXamlMember, IXamlMetadataProvider, IXamlType, AegisX, AegisX.AegisX_XamlTypeInfo (+18 more)
+Cohesion: 0.05
+Nodes (19): DefaultOverload, Dictionary<string, object>, Dictionary<string, string>, IXamlMember, IXamlMetadataProvider, IXamlType, AegisX, AegisX.AegisX_XamlTypeInfo (+11 more)
 
 ### Community 165 - "Community 165"
 Cohesion: 0.05
-Nodes (16): DashboardPage_obj15_BindingsTracking, bool, ContainerContentChangingEventArgs, DashboardPage_obj14_BindingsTracking, DataContextChangedEventArgs, FontIcon, FrameworkElement, int (+8 more)
+Nodes (12): DashboardPage_obj15_BindingsTracking, DashboardPage_obj19_BindingsTracking, bool, Button, DataContextChangedEventArgs, FrameworkElement, DashboardPage_obj15_Bindings, DashboardPage_obj15_BindingsTracking (+4 more)
 
 ### Community 166 - "Community 166"
 Cohesion: 0.09
@@ -1076,16 +1130,16 @@ Cohesion: 0.06
 Nodes (29): bool, Border, Button, ComboBox, DebuggerNonUserCodeAttribute, DependencyObject, Ellipse, GeneratedCodeAttribute (+21 more)
 
 ### Community 168 - "Community 168"
-Cohesion: 0.09
-Nodes (13): XamlBindingSetters, Boolean, FrameworkElement, InfoBar, MainWindow_obj1_BindingsTracking, AegisX, MainWindow, MainWindow_obj1_Bindings (+5 more)
+Cohesion: 0.10
+Nodes (10): MainWindow_obj1_BindingsTracking, MainWindow, MainWindow_obj1_Bindings, bool, DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, int, Object (+2 more)
 
 ### Community 169 - "Community 169"
 Cohesion: 0.08
 Nodes (20): bool, Boolean, DebuggerNonUserCodeAttribute, FrameworkElement, GeneratedCodeAttribute, int, MainViewModel, Object (+12 more)
 
 ### Community 170 - "Community 170"
-Cohesion: 0.06
-Nodes (19): ContentDialog, bool, DebuggerNonUserCodeAttribute, DependencyObject, GeneratedCodeAttribute, ApprovalDialog, bool, DebuggerNonUserCodeAttribute (+11 more)
+Cohesion: 0.08
+Nodes (13): bool, DebuggerNonUserCodeAttribute, DependencyObject, GeneratedCodeAttribute, IComponentConnector, AegisX.Views, ApprovalDialog, IApprovalDialog_Bindings (+5 more)
 
 ### Community 171 - "Community 171"
 Cohesion: 0.19
@@ -1100,28 +1154,28 @@ Cohesion: 0.32
 Nodes (15): restore, restore, restore, configFilePaths, fallbackFolders, originalTargetFrameworks, outputPath, packagesPath (+7 more)
 
 ### Community 174 - "Community 174"
-Cohesion: 0.05
-Nodes (11): ContainerContentChangingEventArgs, DataContextChangedEventArgs, FrameworkElement, Object, ContainerContentChangingEventArgs, DataContextChangedEventArgs, FrameworkElement, Object (+3 more)
+Cohesion: 0.08
+Nodes (6): ContainerContentChangingEventArgs, DataContextChangedEventArgs, FrameworkElement, Object, Selector, WindowActivatedEventArgs
 
 ### Community 175 - "Community 175"
-Cohesion: 0.16
-Nodes (4): NavigationEventArgs, NotifyCollectionChangedEventArgs, TextChangedEventArgs, TimeSpan
+Cohesion: 0.15
+Nodes (10): AegisLogoMark, AegisX.Controls, bool, DebuggerNonUserCodeAttribute, DependencyObject, GeneratedCodeAttribute, Line, Path (+2 more)
 
 ### Community 176 - "Community 176"
 Cohesion: 0.07
 Nodes (24): MenuFlyout, bool, Border, Button, ComboBox, DebuggerNonUserCodeAttribute, DependencyObject, GeneratedCodeAttribute (+16 more)
 
 ### Community 177 - "Community 177"
-Cohesion: 0.10
-Nodes (25): compile, framework, msbuildProject, path, runtime, type, msbuildProject, path (+17 more)
+Cohesion: 0.18
+Nodes (7): bool, ILogger, JsonSerializerOptions, JsonWriterOptions, Regex, string, WorkspaceClassFolderSyncService
 
 ### Community 178 - "Community 178"
 Cohesion: 0.12
 Nodes (17): runtimeTargets, Microsoft.Web.WebView2/1.0.2651.64, assetType, fileVersion, localPath, rid, assetType, fileVersion (+9 more)
 
 ### Community 179 - "Community 179"
-Cohesion: 0.40
-Nodes (4): DATA_BLOB, DllImport, IntPtr, DATA_BLOB
+Cohesion: 0.11
+Nodes (10): ActivityLogRowItem, AgentMonitorPage_obj11_BindingsTracking, AgentMonitorPage_obj11_BindingsTracking, Border, TelemetryCall, TextBlock, AgentMonitorPage_obj11_Bindings, XamlBindingSetters (+2 more)
 
 ### Community 180 - "Community 180"
 Cohesion: 0.24
@@ -1132,8 +1186,8 @@ Cohesion: 0.10
 Nodes (21): dependencies, runtime, runtime, assemblyVersion, fileVersion, AegisX.Core, AegisX.Proxy, Microsoft.Web.WebView2.Core.Projection (+13 more)
 
 ### Community 182 - "Community 182"
-Cohesion: 0.11
-Nodes (10): bool, DllImport, ElementTheme, MarshalAs, NavigationEventArgs, NotifyCollectionChangedEventArgs, Task, WindowActivatedEventArgs (+2 more)
+Cohesion: 0.08
+Nodes (14): EventArgs, bool, DllImport, ElementTheme, KeyRoutedEventArgs, MarshalAs, NavigationEventArgs, nint (+6 more)
 
 ### Community 183 - "Community 183"
 Cohesion: 0.11
@@ -1148,12 +1202,12 @@ Cohesion: 0.27
 Nodes (7): ProcessGraphNode, TcpConnectionSample, PeSubsystemReader, FromGraphNode(), FromNative(), ToGraphNode(), ToNative()
 
 ### Community 186 - "Community 186"
-Cohesion: 0.29
-Nodes (10): compile, dependencies, runtime, type, lib/net8.0-windows10.0.19041/CommunityToolkit.WinUI.Extensions.dll, CommunityToolkit.Common, related, CommunityToolkit.WinUI.Extensions/8.3.260402-preview2 (+2 more)
+Cohesion: 0.18
+Nodes (7): TestFactories, AegisOptions, IEnumerable, IOptions, PolicyRuleDecision, ProjectWorkspace, IOptions
 
 ### Community 187 - "Community 187"
-Cohesion: 0.09
-Nodes (12): bool, DebuggerNonUserCodeAttribute, DependencyObject, GeneratedCodeAttribute, IComponentConnector, AegisX.Views, DashboardPage, IDashboardPage_Bindings (+4 more)
+Cohesion: 0.08
+Nodes (14): bool, Border, DebuggerNonUserCodeAttribute, DependencyObject, GeneratedCodeAttribute, Grid, IComponentConnector, AegisX.Views (+6 more)
 
 ### Community 188 - "Community 188"
 Cohesion: 0.10
@@ -1172,8 +1226,8 @@ Cohesion: 0.22
 Nodes (10): buildTransitive/Microsoft.WindowsAppSDK.WinUI.props, buildTransitive/Microsoft.WindowsAppSDK.WinUI.targets, lib/net6.0-windows10.0.17763.0/Microsoft.WinUI.dll, related, build, compile, runtime, type (+2 more)
 
 ### Community 192 - "Community 192"
-Cohesion: 0.07
-Nodes (29): project, frameworks, restore, runtimes, version, configFilePaths, fallbackFolders, originalTargetFrameworks (+21 more)
+Cohesion: 0.15
+Nodes (13): restore, configFilePaths, fallbackFolders, originalTargetFrameworks, outputPath, packagesPath, projectName, projectPath (+5 more)
 
 ### Community 193 - "Community 193"
 Cohesion: 0.08
@@ -1196,32 +1250,32 @@ Cohesion: 0.11
 Nodes (16): Window, DpiScalingHelper, bool, Border, Button, DebuggerNonUserCodeAttribute, DependencyObject, Ellipse (+8 more)
 
 ### Community 198 - "Community 198"
-Cohesion: 0.12
-Nodes (11): FrameworkElement, SelectionChangedEventArgs, SizeChangedEventArgs, bool, FrameworkElement, KeyRoutedEventArgs, NavigationEventArgs, PropertyChangedEventArgs (+3 more)
+Cohesion: 0.11
+Nodes (12): FrameworkElement, SelectionChangedEventArgs, SizeChangedEventArgs, bool, FrameworkElement, KeyRoutedEventArgs, NavigationEventArgs, PropertyChangedEventArgs (+4 more)
 
 ### Community 199 - "Community 199"
-Cohesion: 0.09
-Nodes (20): bool, byte, ConcurrentDictionary, IEnumerable, IReadOnlyDictionary, IReadOnlyList, JsonSerializerOptions, List (+12 more)
+Cohesion: 0.06
+Nodes (33): AgentGuardrailRecord, CanonicalAgentV3, CanonicalPermissionV3, bool, byte, ConcurrentDictionary, DATA_BLOB, DllImport (+25 more)
 
 ### Community 200 - "Community 200"
-Cohesion: 0.33
-Nodes (7): AgentGuardrailRecord, CanonicalAgentV3, CanonicalPermissionV3, ProjectGuardrailRecord, ToolPermissionRecord, VaultIntegrityManifest, WorkspaceIndexRecord
+Cohesion: 0.08
+Nodes (6): ContainerContentChangingEventArgs, DataContextChangedEventArgs, FrameworkElement, Object, Selector, WindowActivatedEventArgs
 
 ### Community 201 - "Community 201"
 Cohesion: 0.13
-Nodes (5): AgentItemViewModel, AgentMonitorPage_obj39_BindingsTracking, AgentMonitorPage_obj39_Bindings, AgentMonitorPage_obj39_BindingsTracking, WeakReference<AgentMonitorPage_obj39_Bindings>
+Nodes (4): AgentMonitorPage_obj39_BindingsTracking, AgentMonitorPage_obj39_Bindings, AgentMonitorPage_obj39_BindingsTracking, WeakReference<AgentMonitorPage_obj39_Bindings>
 
 ### Community 202 - "Community 202"
-Cohesion: 0.13
-Nodes (19): buildTransitive/Microsoft.Windows.AI.MachineLearning.props, buildTransitive/Microsoft.Windows.AI.MachineLearning.targets, lib/net8.0-windows10.0.17763.0/Microsoft.ML.OnnxRuntime.dll, lib/net8.0-windows10.0.17763.0/Microsoft.Windows.AI.MachineLearning.Projection.dll, System.Numerics.Tensors, related, build, compile (+11 more)
+Cohesion: 0.06
+Nodes (10): AgentMonitorPage_obj49_BindingsTracking, Dictionary<string, InvokeFunctionDelegate>, Ellipse, AegisX.Views, AgentMonitorPage_obj11_BindingsTracking, AgentMonitorPage_obj49_Bindings, AgentMonitorPage_obj49_BindingsTracking, AgentMonitorPage_obj66_Bindings (+2 more)
 
 ### Community 203 - "Community 203"
 Cohesion: 0.06
 Nodes (30): RectInt32, Action, AppWindow, AppWindowClosingEventArgs, bool, Brush, CliExecutionMode, Color (+22 more)
 
 ### Community 204 - "Community 204"
-Cohesion: 0.20
-Nodes (5): ConditionalWeakTable, bool, ConditionalWeakTable, RoutedEventArgs, DashboardPage
+Cohesion: 0.15
+Nodes (7): ConditionalWeakTable, bool, ConditionalWeakTable, RoutedEventArgs, TimeSpan, UIElement, DashboardPage
 
 ### Community 205 - "Community 205"
 Cohesion: 0.18
@@ -1248,8 +1302,8 @@ Cohesion: 0.05
 Nodes (43): BuildConfiguration, CIncludeDirectories, ClIncludeFiles, CodeGenerationControlFlags, CompileMode, DisableXbfGeneration, DisableXbfLineInfo, EnableXBindDiagnostics (+35 more)
 
 ### Community 211 - "Community 211"
-Cohesion: 0.39
-Nodes (9): compile, framework, runtime, type, bin/placeholder/AegisX.Proxy.dll, AegisX.Proxy/1.0.0, AegisX.Proxy/1.0.0, AegisX.Proxy/1.0.0 (+1 more)
+Cohesion: 0.11
+Nodes (3): AgentMonitorPage_obj39_BindingsTracking, Boolean, AgentMonitorPage_obj39_Bindings
 
 ### Community 212 - "Community 212"
 Cohesion: 0.22
@@ -1260,8 +1314,8 @@ Cohesion: 0.11
 Nodes (19): Microsoft.Web.WebView2, dependencies, runtimeTargets, Microsoft.WindowsAppSDK/1.6.241114003, assetType, fileVersion, localPath, rid (+11 more)
 
 ### Community 214 - "Community 214"
-Cohesion: 0.38
-Nodes (4): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX.Views, RegisterFolderDialog
+Cohesion: 0.17
+Nodes (16): buildTransitive/Microsoft.WindowsAppSDK.props, buildTransitive/Microsoft.WindowsAppSDK.targets, Microsoft.Windows.SDK.BuildTools, target, version, build, dependencies, native (+8 more)
 
 ### Community 215 - "Community 215"
 Cohesion: 0.22
@@ -1273,7 +1327,7 @@ Nodes (5): CliExecutionMode, ElementTheme, IReadOnlyList, ProjectWorkspace, Tray
 
 ### Community 217 - "Community 217"
 Cohesion: 0.11
-Nodes (6): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AgentMonitorPage, DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AgentMonitorPage
+Nodes (7): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AgentMonitorPage, DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AgentMonitorPage, AgentMonitorPage
 
 ### Community 218 - "Community 218"
 Cohesion: 0.25
@@ -1284,32 +1338,32 @@ Cohesion: 0.25
 Nodes (8): assemblyVersion, fileVersion, runtimepack.Microsoft.Windows.SDK.NET.Ref/10.0.22621.57, Microsoft.Windows.SDK.NET.dll, WinRT.Runtime.dll, runtime, assemblyVersion, fileVersion
 
 ### Community 220 - "Community 220"
-Cohesion: 0.18
-Nodes (4): FakeProcessExecutionController, DateTimeOffset, Dictionary, IReadOnlyList
+Cohesion: 0.16
+Nodes (5): FakeProcessExecutionController, DateTimeOffset, Dictionary, IReadOnlyList, IProcessExecutionController
 
 ### Community 221 - "Community 221"
 Cohesion: 0.33
 Nodes (4): Program, long, Task, UTF8Encoding
 
 ### Community 222 - "Community 222"
-Cohesion: 0.04
-Nodes (21): ActivityLogRowItem, AgentMonitorPage_obj11_BindingsTracking, ActivityLogRowItem, AgentMonitorPage_obj11_BindingsTracking, AgentMonitorPage_obj1_BindingsTracking, AgentMonitorPage_obj39_BindingsTracking, Boolean, Border (+13 more)
+Cohesion: 0.09
+Nodes (6): AgentMonitorPage_obj1_BindingsTracking, FontIcon, String, TelemetryDecision, ToggleMenuFlyoutItem, AgentMonitorPage_obj1_Bindings
 
 ### Community 223 - "Community 223"
 Cohesion: 0.20
 Nodes (10): target, version, CommunityToolkit.WinUI.Controls.SettingsControls, Microsoft.Windows.SDK.BuildTools, Microsoft.WindowsAppSDK, target, version, target (+2 more)
 
 ### Community 224 - "Community 224"
-Cohesion: 0.10
-Nodes (9): Border, Brush, ContentControl, DependencyObject, Shape, String, TextBlock, XamlBindingSetters (+1 more)
+Cohesion: 0.05
+Nodes (17): Border, Brush, ContentControl, DashboardPage_obj14_BindingsTracking, DependencyObject, FontIcon, int, IValueConverter (+9 more)
 
 ### Community 225 - "Community 225"
 Cohesion: 0.27
 Nodes (6): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX.Views, RegisterFolderDialog, AegisX.Views, RegisterFolderDialog
 
 ### Community 226 - "Community 226"
-Cohesion: 0.03
-Nodes (25): AgentMonitorPage_obj26_BindingsTracking, IAgentMonitorPage_Bindings, AgentMonitorPage_obj26_BindingsTracking, AgentMonitorPage_obj49_BindingsTracking, bool, Button, CliApprovalPromptDto, Dictionary<string, InvokeFunctionDelegate> (+17 more)
+Cohesion: 0.08
+Nodes (8): CliApprovalPromptDto, Run, String, AgentMonitorPage_obj64_Bindings, AgentMonitorPage_obj66_Bindings, WeakReference, Run, AgentMonitorPage_obj64_Bindings
 
 ### Community 227 - "Community 227"
 Cohesion: 0.17
@@ -1320,8 +1374,8 @@ Cohesion: 0.14
 Nodes (4): DllImport, MarshalAs, RECT, WindowActivatedEventArgs
 
 ### Community 229 - "Community 229"
-Cohesion: 0.31
-Nodes (3): DefaultOverload, IXamlType, Type
+Cohesion: 0.07
+Nodes (12): ProjectsRulesPage_obj88_BindingsTracking, ProjectsRulesPage_obj104_BindingsTracking, ProjectsRulesPage_obj3_BindingsTracking, ProjectsRulesPage_obj51_BindingsTracking, ProjectsRulesPage_obj76_BindingsTracking, ProjectsRulesPage_obj88_Bindings, ProjectsRulesPage_obj88_BindingsTracking, WeakReference<ProjectsRulesPage_obj104_Bindings> (+4 more)
 
 ### Community 230 - "Community 230"
 Cohesion: 0.13
@@ -1340,8 +1394,8 @@ Cohesion: 0.50
 Nodes (4): serviceable, sha512, type, AegisX.Proxy/1.0.0
 
 ### Community 234 - "Community 234"
-Cohesion: 0.04
-Nodes (57): buildTransitive/Microsoft.WindowsAppSDK.Foundation.props, buildTransitive/Microsoft.WindowsAppSDK.Foundation.targets, lib/net6.0-windows10.0.17763.0/Microsoft.Security.Authentication.OAuth.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.ApplicationModel.Background.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.ApplicationModel.DynamicDependency.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.ApplicationModel.Resources.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.ApplicationModel.WindowsAppRuntime.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.AppLifecycle.Projection.dll (+49 more)
+Cohesion: 0.25
+Nodes (8): lib/net6.0-windows10.0.17763.0/Microsoft.Security.Authentication.OAuth.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.ApplicationModel.Background.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.BadgeNotifications.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Foundation.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Media.Capture.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Storage.Pickers.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.WindowsAppRuntime.Bootstrap.Net.dll, compile
 
 ### Community 235 - "Community 235"
 Cohesion: 0.10
@@ -1352,12 +1406,12 @@ Cohesion: 0.13
 Nodes (14): 1. Compact Layout & Geometry Specification, 2. System Tray Behaviors & 4-Edge Taskbar Anchoring, 3. Backend & IPC Architecture, 4. WinUI 3 XAML (`Views/TrayMenuWindow.xaml`), 5. C# (.NET 8) Implementation Blueprint, 6. Verification Checklist, A. `Services/TrayIconService.cs` (Right-Click Only + Double-Click Restore), AegisX Compact System Tray Menu — Architecture & Implementation Spec (+6 more)
 
 ### Community 237 - "Community 237"
-Cohesion: 0.08
-Nodes (17): Boolean, DashboardPage_obj1_BindingsTracking, Ellipse, Int32, ItemsControl, NotifyCollectionChangedEventArgs, ProjectWorkspace, PropertyChangedEventArgs (+9 more)
+Cohesion: 0.09
+Nodes (15): DashboardKpis, DashboardPage_obj1_BindingsTracking, Ellipse, MainViewModel, NotifyCollectionChangedEventArgs, ProjectWorkspace, PropertyChangedEventArgs, TelemetryCall (+7 more)
 
 ### Community 240 - "Community 240"
-Cohesion: 0.22
-Nodes (9): buildTransitive/Microsoft.WindowsAppSDK.Search.props, buildTransitive/Microsoft.WindowsAppSDK.Search.targets, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Search.Projection.dll, build, compile, runtime, type, Microsoft.WindowsAppSDK.Search/2.5.5 (+1 more)
+Cohesion: 0.16
+Nodes (10): CancellationToken, ConcurrentDictionary, ILogger, IpcEnvelope, NdjsonPipeStream, T, Task, TimeSpan (+2 more)
 
 ### Community 241 - "Community 241"
 Cohesion: 0.33
@@ -1368,8 +1422,8 @@ Cohesion: 0.13
 Nodes (7): OsLevelFolderGuardTests, AegisOptions, Fact, IOptions, Task, TempDirectoryScope, ToolEvaluateRequest
 
 ### Community 243 - "Community 243"
-Cohesion: 0.15
-Nodes (14): bool, Border, Button, DebuggerNonUserCodeAttribute, DependencyObject, Ellipse, GeneratedCodeAttribute, Grid (+6 more)
+Cohesion: 0.14
+Nodes (15): bool, Border, Button, DebuggerNonUserCodeAttribute, DependencyObject, Ellipse, GeneratedCodeAttribute, Grid (+7 more)
 
 ### Community 244 - "Community 244"
 Cohesion: 0.19
@@ -1392,12 +1446,12 @@ Cohesion: 0.17
 Nodes (11): 1. `'dotnet' is not recognized` after installing, 1. Install .NET 8 SDK (If You Don't Have `dotnet`), 2. Visual Studio / Build Tools (Optional), 2. Wrong version or missing SDK (`NETSDK1045` / SDK `8.0` not found), 3. Build fails with file lock (`MSB3021` / `MSB3027`: locked by `AegisX.Daemon`), 3. Build & Run AegisX, 4. WinUI build fails on `AnyCPU` or missing Windows SDK, 5. NuGet package restore fails (`NU1101` / network errors) (+3 more)
 
 ### Community 249 - "Community 249"
-Cohesion: 0.38
-Nodes (4): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX.Views, TrayMenuWindow
+Cohesion: 0.19
+Nodes (8): DaemonHarness, FailingGrantSessionApprovalRepository, bool, CancellationToken, DateTimeOffset, IReadOnlySet, ValueTask, ISessionApprovalRepository
 
 ### Community 250 - "Community 250"
-Cohesion: 0.05
-Nodes (20): AgentMonitorPage_obj39_BindingsTracking, ActivityLogRowItem, AgentMonitorPage_obj11_BindingsTracking, Border, Brush, DependencyObject, FontIcon, Selector (+12 more)
+Cohesion: 0.09
+Nodes (17): AgentMonitorPage_obj39_BindingsTracking, AgentItemViewModel, Border, Brush, Int32, Shape, UIElement, XamlBindingSetters (+9 more)
 
 ### Community 251 - "Community 251"
 Cohesion: 0.10
@@ -1435,17 +1489,21 @@ Nodes (7): AgentConfig, IEnumerable, IReadOnlyList, McpWrapperConfigRequest, Mcp
 Cohesion: 0.27
 Nodes (7): StubTokenInspector, HashSet, DllImport, MarshalAs, uint, IProcessTokenInspector, ProcessTokenNative
 
+### Community 264 - "Community 264"
+Cohesion: 0.20
+Nodes (7): AegisWordmark, AegisX.Controls, bool, DebuggerNonUserCodeAttribute, DependencyObject, GeneratedCodeAttribute, TextBlock
+
 ### Community 265 - "Community 265"
 Cohesion: 0.24
 Nodes (7): AgentDeleteRequest, CancellationToken, IpcAckResponse, StateSnapshotDto, Task, WorkspaceDeleteRequest, WorkspaceToggleGuardRequest
 
 ### Community 266 - "Community 266"
 Cohesion: 0.22
-Nodes (9): CancellationToken, IReadOnlyCollection, McpWrapperConfigRequest, McpWrapperConfigResponse, ProjectWorkspace, StateSnapshotDto, Task, IAgentShimService (+1 more)
+Nodes (9): AgentAddRequest, AgentMutationResponse, CancellationToken, IReadOnlyCollection, ProjectWorkspace, StateSnapshotDto, Task, IAgentShimService (+1 more)
 
 ### Community 267 - "Community 267"
-Cohesion: 0.50
-Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.AppNotifications.Builder.Projection.dll
+Cohesion: 0.09
+Nodes (8): AgentMonitorPage_obj49_BindingsTracking, DependencyObject, Dictionary<string, InvokeFunctionDelegate>, Ellipse, IValueConverter, ResourceDictionary, StackPanel, AgentMonitorPage_obj49_Bindings
 
 ### Community 268 - "Community 268"
 Cohesion: 0.15
@@ -1463,6 +1521,14 @@ Nodes (9): buildTransitive/net8.0/_._, lib/net8.0/System.Numerics.Tensors.dll, r
 Cohesion: 0.29
 Nodes (6): AegisX, Architecture, Key Features, Prerequisites, Project Structure, Quick Start (Build, Test & Run)
 
+### Community 272 - "Community 272"
+Cohesion: 0.11
+Nodes (15): CompositeTransform, AegisX.Controls, LaunchSplashOverlay, bool, Border, DebuggerNonUserCodeAttribute, DependencyObject, GeneratedCodeAttribute (+7 more)
+
+### Community 273 - "Community 273"
+Cohesion: 0.11
+Nodes (15): Boolean, DashboardKpis, DashboardPage_obj1_BindingsTracking, Ellipse, Int32, ItemsControl, MainViewModel, NotifyCollectionChangedEventArgs (+7 more)
+
 ### Community 274 - "Community 274"
 Cohesion: 0.08
 Nodes (26): runtimeTargets, runtimeTargets, assetType, rid, assetType, rid, assetType, rid (+18 more)
@@ -1475,13 +1541,21 @@ Nodes (4): DllImport, ILogger, int, DesktopAppLauncher
 Cohesion: 0.50
 Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.AppNotifications.Projection.dll
 
+### Community 278 - "Community 278"
+Cohesion: 0.32
+Nodes (5): AegisLogoMark, AegisX.Controls, DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, UserControl
+
+### Community 279 - "Community 279"
+Cohesion: 0.25
+Nodes (4): AegisLogoMark, DependencyObject, DependencyProperty, DependencyPropertyChangedEventArgs
+
 ### Community 280 - "Community 280"
 Cohesion: 0.09
 Nodes (16): IApprovalDialog_Bindings, bool, FrameworkElement, int, PendingApprovalRequest, Run, String, TextBlock (+8 more)
 
 ### Community 281 - "Community 281"
-Cohesion: 0.13
-Nodes (13): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX.Views, TrayMenuWindow, DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX.Views, TraySubmenuWindow (+5 more)
+Cohesion: 0.27
+Nodes (6): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX.Views, TrayMenuWindow, AegisX.Views, TrayMenuWindow
 
 ### Community 282 - "Community 282"
 Cohesion: 0.08
@@ -1500,8 +1574,8 @@ Cohesion: 0.08
 Nodes (32): build/Microsoft.Web.WebView2.targets, buildTransitive/Microsoft.Web.WebView2.targets, Microsoft.Web.WebView2/1.0.2651.64, build, files, hasTools, native, path (+24 more)
 
 ### Community 286 - "Community 286"
-Cohesion: 0.05
-Nodes (24): SecurityHardeningBaselineTests, StubPipeCallerVerifier, TestCliBroadcaster, TestCliController, CancellationToken, DateTimeOffset, Dictionary, Fact (+16 more)
+Cohesion: 0.09
+Nodes (12): RecordingBroadcaster, StubPipeCallerVerifier, TestCliBroadcaster, TestCliController, CancellationToken, DateTimeOffset, Dictionary, PipeCallerIdentity (+4 more)
 
 ### Community 287 - "Community 287"
 Cohesion: 0.13
@@ -1511,6 +1585,10 @@ Nodes (16): Application, AegisX, App, Program, XamlGeneratedCreateApplicationIns
 Cohesion: 0.07
 Nodes (22): bool, Border, Button, ComboBox, DebuggerNonUserCodeAttribute, DependencyObject, Ellipse, GeneratedCodeAttribute (+14 more)
 
+### Community 290 - "Community 290"
+Cohesion: 0.29
+Nodes (4): AegisWordmark, DependencyObject, DependencyProperty, DependencyPropertyChangedEventArgs
+
 ### Community 291 - "Community 291"
 Cohesion: 0.40
 Nodes (4): AppWindow, AppWindowClosingEventArgs, AppWindow, AppWindowClosingEventArgs
@@ -1519,13 +1597,17 @@ Nodes (4): AppWindow, AppWindowClosingEventArgs, AppWindow, AppWindowClosingEven
 Cohesion: 0.11
 Nodes (14): AgentConfig, ConcurrentDictionary, DisplayProfile, int, IReadOnlyList, IReadOnlySet, PolicyEvaluationResult, Regex (+6 more)
 
+### Community 293 - "Community 293"
+Cohesion: 0.05
+Nodes (9): IAgentMonitorPage_Bindings, AgentMonitorPage_obj26_BindingsTracking, bool, int, ResourceDictionary, AgentMonitorPage_obj26_Bindings, AgentMonitorPage_obj64_Bindings, WeakReference (+1 more)
+
 ### Community 294 - "Community 294"
 Cohesion: 0.50
 Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.Storage.Projection.dll
 
 ### Community 295 - "Community 295"
-Cohesion: 0.08
-Nodes (16): Boolean, DashboardKpis, DashboardPage_obj1_BindingsTracking, Ellipse, Int32, ItemsControl, MainViewModel, NotifyCollectionChangedEventArgs (+8 more)
+Cohesion: 0.20
+Nodes (11): buildTransitive/Microsoft.WindowsAppSDK.Widgets.props, buildTransitive/Microsoft.WindowsAppSDK.Widgets.targets, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Widgets.Projection.dll, related, build, compile, dependencies, runtime (+3 more)
 
 ### Community 296 - "Community 296"
 Cohesion: 0.19
@@ -1538,10 +1620,6 @@ Nodes (19): bool, Border, Button, ComboBox, DebuggerNonUserCodeAttribute, Depend
 ### Community 298 - "Community 298"
 Cohesion: 0.50
 Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.System.Power.Projection.dll
-
-### Community 299 - "Community 299"
-Cohesion: 0.50
-Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.WinUI.dll
 
 ### Community 300 - "Community 300"
 Cohesion: 0.07
@@ -1568,8 +1646,8 @@ Cohesion: 0.20
 Nodes (11): buildTransitive/Microsoft.WindowsAppSDK.InteractiveExperiences.props, buildTransitive/Microsoft.WindowsAppSDK.InteractiveExperiences.targets, lib/net6.0-windows10.0.18362.0/Microsoft.InteractiveExperiences.Projection.dll, related, build, compile, dependencies, runtime (+3 more)
 
 ### Community 306 - "Community 306"
-Cohesion: 0.20
-Nodes (11): buildTransitive/Microsoft.WindowsAppSDK.Widgets.props, buildTransitive/Microsoft.WindowsAppSDK.Widgets.targets, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Widgets.Projection.dll, related, build, compile, dependencies, runtime (+3 more)
+Cohesion: 0.17
+Nodes (15): buildTransitive/Microsoft.Windows.SDK.BuildTools.props, buildTransitive/Microsoft.Windows.SDK.BuildTools.targets, Microsoft.Windows.SDK.BuildTools/10.0.26100.1742, build, files, path, sha512, type (+7 more)
 
 ### Community 307 - "Community 307"
 Cohesion: 0.13
@@ -1580,8 +1658,12 @@ Cohesion: 0.24
 Nodes (7): bool, DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX, App, Program, STAThreadAttribute
 
 ### Community 309 - "Community 309"
-Cohesion: 0.40
-Nodes (3): Action, IpcEnvelope, T
+Cohesion: 0.18
+Nodes (4): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, Object, ApprovalDialog
+
+### Community 310 - "Community 310"
+Cohesion: 0.38
+Nodes (4): AegisWordmark, AegisX.Controls, DebuggerNonUserCodeAttribute, GeneratedCodeAttribute
 
 ### Community 311 - "Community 311"
 Cohesion: 0.09
@@ -1608,8 +1690,8 @@ Cohesion: 0.09
 Nodes (15): bool, Border, Button, ComboBox, DebuggerNonUserCodeAttribute, DependencyObject, DropDownButton, GeneratedCodeAttribute (+7 more)
 
 ### Community 317 - "Community 317"
-Cohesion: 0.08
-Nodes (12): IDashboardPage_Bindings, ContainerContentChangingEventArgs, ContentControl, DataContextChangedEventArgs, DebuggerNonUserCodeAttribute, FrameworkElement, GeneratedCodeAttribute, IValueConverter (+4 more)
+Cohesion: 0.29
+Nodes (3): SecurityHardeningBaselineTests, Fact, Task
 
 ### Community 318 - "Community 318"
 Cohesion: 0.15
@@ -1636,12 +1718,12 @@ Cohesion: 0.10
 Nodes (21): assemblyVersion, fileVersion, localPath, assemblyVersion, fileVersion, localPath, assemblyVersion, fileVersion (+13 more)
 
 ### Community 324 - "Community 324"
-Cohesion: 0.29
-Nodes (10): compile, dependencies, runtime, type, lib/net8.0-windows10.0.19041/CommunityToolkit.WinUI.Triggers.dll, CommunityToolkit.WinUI.Helpers, related, CommunityToolkit.WinUI.Triggers/8.3.260402-preview2 (+2 more)
+Cohesion: 0.27
+Nodes (4): Func, IReadOnlyList, JsonNode, JsonObject
 
 ### Community 325 - "Community 325"
-Cohesion: 0.07
-Nodes (21): DashboardPage_obj14_BindingsTracking, bool, Border, Brush, Button, DashboardPage_obj14_BindingsTracking, int, ProjectWorkspace (+13 more)
+Cohesion: 0.04
+Nodes (23): DashboardPage_obj14_BindingsTracking, IDashboardPage_Bindings, bool, Button, DashboardPage_obj14_BindingsTracking, DataContextChangedEventArgs, FrameworkElement, int (+15 more)
 
 ### Community 326 - "Community 326"
 Cohesion: 0.08
@@ -1664,24 +1746,24 @@ Cohesion: 0.11
 Nodes (19): Microsoft.Web.WebView2, dependencies, runtimeTargets, Microsoft.WindowsAppSDK/1.6.241114003, assetType, fileVersion, localPath, rid (+11 more)
 
 ### Community 331 - "Community 331"
-Cohesion: 0.38
-Nodes (4): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX.Views, TraySubmenuWindow
+Cohesion: 0.18
+Nodes (7): bool, CancellationToken, int, SemaphoreSlim, Task, TextWriter, SynchronizedLineWriter
 
 ### Community 332 - "Community 332"
-Cohesion: 0.50
-Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.AppLifecycle.Projection.dll
+Cohesion: 0.38
+Nodes (4): AegisX.Controls, LaunchSplashOverlay, DebuggerNonUserCodeAttribute, GeneratedCodeAttribute
 
 ### Community 333 - "Community 333"
-Cohesion: 0.12
-Nodes (9): bool, DebuggerNonUserCodeAttribute, DependencyObject, GeneratedCodeAttribute, IComponentConnector, AegisX.Views, ApprovalDialog, IApprovalDialog_Bindings (+1 more)
+Cohesion: 0.11
+Nodes (10): ContentDialog, bool, DebuggerNonUserCodeAttribute, DependencyObject, GeneratedCodeAttribute, IComponentConnector, AegisX.Views, ApprovalDialog (+2 more)
 
 ### Community 334 - "Community 334"
 Cohesion: 0.12
 Nodes (9): bool, DebuggerNonUserCodeAttribute, DependencyObject, GeneratedCodeAttribute, IComponentConnector, AegisX.Views, DashboardPage, IDashboardPage_Bindings (+1 more)
 
 ### Community 335 - "Community 335"
-Cohesion: 0.18
-Nodes (4): IComponentConnector, AegisX.Views, IApprovalDialog_Bindings, IApprovalDialog_BindingsScopeConnector
+Cohesion: 0.12
+Nodes (9): bool, DebuggerNonUserCodeAttribute, DependencyObject, GeneratedCodeAttribute, IComponentConnector, AegisX.Views, ApprovalDialog, IApprovalDialog_Bindings (+1 more)
 
 ### Community 336 - "Community 336"
 Cohesion: 0.12
@@ -1711,21 +1793,29 @@ Nodes (17): runtimeTargets, Microsoft.Web.WebView2/1.0.2651.64, assetType, fileV
 Cohesion: 0.15
 Nodes (10): bool, Border, Button, DebuggerNonUserCodeAttribute, DependencyObject, GeneratedCodeAttribute, Grid, TextBlock (+2 more)
 
+### Community 346 - "Community 346"
+Cohesion: 0.21
+Nodes (3): bool, IXamlMember, XamlMember
+
 ### Community 347 - "Community 347"
-Cohesion: 0.18
-Nodes (5): InfoBar, InfoBar, NavSection, RoutedEventArgs, MainWindow
+Cohesion: 0.13
+Nodes (7): InfoBar, InfoBar, NavSection, RoutedEventArgs, XamlRoot, MainWindow, XamlRootChangedEventArgs
 
 ### Community 348 - "Community 348"
-Cohesion: 0.13
-Nodes (4): IXamlMember, XamlMember, XamlSystemBaseType, string
+Cohesion: 0.60
+Nodes (3): IEnumerable, TelemetryCall, TelemetryFilter
 
 ### Community 349 - "Community 349"
-Cohesion: 0.19
+Cohesion: 0.21
 Nodes (5): PropertyKey, PropVariant, CShellLink, FromString(), IPropertyStore
 
-### Community 351 - "Community 351"
-Cohesion: 0.14
-Nodes (6): KeyRoutedEventArgs, PointerRoutedEventArgs, XamlRoot, PointerRoutedEventArgs, KeyRoutedEventArgs, XamlRootChangedEventArgs
+### Community 350 - "Community 350"
+Cohesion: 0.40
+Nodes (4): CompositionColorBrush, CompositionSpriteShape, double, ParticleState
+
+### Community 352 - "Community 352"
+Cohesion: 0.50
+Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.WinUI.dll
 
 ### Community 353 - "Community 353"
 Cohesion: 0.13
@@ -1744,16 +1834,16 @@ Cohesion: 0.50
 Nodes (4): Microsoft.Web.WebView2.Core.Projection/1.0.2651.64, serviceable, sha512, type
 
 ### Community 357 - "Community 357"
-Cohesion: 0.22
-Nodes (7): ContentControl, ContentPresenter, DependencyObject, string, SettingsCard, DependencyProperty, DependencyPropertyChangedEventArgs
+Cohesion: 0.18
+Nodes (9): ContentControl, ContentPresenter, DependencyObject, DependencyProperty, DependencyPropertyChangedEventArgs, string, SettingsCard, DependencyProperty (+1 more)
 
 ### Community 360 - "Community 360"
 Cohesion: 0.14
 Nodes (10): AppNotificationActivatedEventArgs, AppNotificationManager, FlashWInfo, ConcurrentDictionary, DispatcherQueue, DllImport, MarshalAs, uint (+2 more)
 
 ### Community 361 - "Community 361"
-Cohesion: 0.10
-Nodes (14): MainWindow_obj1_BindingsTracking, AegisX, MainWindow, MainWindow_obj1_Bindings, MainWindow_obj1_BindingsTracking, bool, DebuggerNonUserCodeAttribute, GeneratedCodeAttribute (+6 more)
+Cohesion: 0.29
+Nodes (10): compile, dependencies, runtime, type, lib/net8.0-windows10.0.19041/CommunityToolkit.WinUI.Extensions.dll, CommunityToolkit.Common, related, CommunityToolkit.WinUI.Extensions/8.3.260402-preview2 (+2 more)
 
 ### Community 362 - "Community 362"
 Cohesion: 0.13
@@ -1763,16 +1853,20 @@ Nodes (12): bool, Border, Button, DebuggerNonUserCodeAttribute, DependencyObject
 Cohesion: 0.29
 Nodes (4): Mutex, string, Program, STAThread
 
+### Community 364 - "Community 364"
+Cohesion: 0.22
+Nodes (9): buildTransitive/Microsoft.WindowsAppSDK.Search.props, buildTransitive/Microsoft.WindowsAppSDK.Search.targets, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Search.Projection.dll, build, compile, runtime, type, Microsoft.WindowsAppSDK.Search/2.5.5 (+1 more)
+
 ### Community 365 - "Community 365"
 Cohesion: 0.15
-Nodes (8): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX.Views, DashboardPage, AegisX.Views, DashboardPage, DashboardPage_obj14_BindingsTracking, WeakReference<DashboardPage_obj14_Bindings>
+Nodes (7): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX.Views, DashboardPage, DashboardPage
 
 ### Community 366 - "Community 366"
 Cohesion: 0.13
 Nodes (12): bool, Border, Button, DebuggerNonUserCodeAttribute, DependencyObject, Ellipse, GeneratedCodeAttribute, Grid (+4 more)
 
 ### Community 367 - "Community 367"
-Cohesion: 0.20
+Cohesion: 0.24
 Nodes (3): DllImport, IntPtr, TEST_DATA_BLOB
 
 ### Community 368 - "Community 368"
@@ -1811,29 +1905,57 @@ Nodes (10): bool, Border, Button, DebuggerNonUserCodeAttribute, DependencyObject
 Cohesion: 0.15
 Nodes (10): bool, Border, Button, DebuggerNonUserCodeAttribute, DependencyObject, GeneratedCodeAttribute, TextBlock, TextBox (+2 more)
 
-### Community 379 - "Community 379"
+### Community 378 - "Community 378"
 Cohesion: 0.31
 Nodes (3): ElementTheme, SystemBackdrop, SystemBackdrop
 
+### Community 379 - "Community 379"
+Cohesion: 0.32
+Nodes (4): TextBox, ToggleSwitch, SettingsPage_obj1_BindingsTracking, WeakReference<SettingsPage_obj1_Bindings>
+
+### Community 380 - "Community 380"
+Cohesion: 0.25
+Nodes (8): runtime, lib/net6.0-windows10.0.17763.0/Microsoft.Security.Authentication.OAuth.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.ApplicationModel.Background.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.BadgeNotifications.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Foundation.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Media.Capture.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Storage.Pickers.Projection.dll, lib/net6.0-windows10.0.17763.0/Microsoft.WindowsAppRuntime.Bootstrap.Net.dll
+
 ### Community 381 - "Community 381"
-Cohesion: 0.07
-Nodes (28): Microsoft.Windows.SDK.BuildTools, Microsoft.Windows.SDK.BuildTools.MSIX, Microsoft.WindowsAppSDK, projectPath, projectPath, Microsoft.NETCore.App, Microsoft.Windows.SDK.NET.Ref.Windows, net8.0-windows10.0.22621.0 (+20 more)
+Cohesion: 0.22
+Nodes (9): net8.0-windows10.0.22621.0, assetTargetFallback, downloadDependencies, framework, imports, runtimeIdentifierGraphPath, targetAlias, warn (+1 more)
+
+### Community 382 - "Community 382"
+Cohesion: 0.15
+Nodes (7): MainWindow_obj1_BindingsTracking, AegisX, MainWindow, MainWindow_obj1_Bindings, MainWindow_obj1_BindingsTracking, PropertyChangedEventArgs, WeakReference<MainWindow_obj1_Bindings>
 
 ### Community 383 - "Community 383"
-Cohesion: 0.39
-Nodes (3): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, SettingsPage
+Cohesion: 0.16
+Nodes (7): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, Object, AegisX.Views, SettingsPage, AegisX.Views, SettingsPage
 
 ### Community 384 - "Community 384"
 Cohesion: 0.38
 Nodes (4): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX.Views, TrayParentGuardPopupWindow
 
+### Community 385 - "Community 385"
+Cohesion: 0.31
+Nodes (3): Boolean, String, XamlBindingSetters
+
+### Community 386 - "Community 386"
+Cohesion: 0.13
+Nodes (3): TextBlock, SettingsPage_obj1_BindingsTracking, SettingsPage_obj1_Bindings
+
 ### Community 387 - "Community 387"
 Cohesion: 0.24
 Nodes (7): bool, DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX, App, Program, STAThreadAttribute
 
+### Community 388 - "Community 388"
+Cohesion: 0.25
+Nodes (8): project, frameworks, runtimes, version, win-arm64, win-x64, #import, #import
+
 ### Community 389 - "Community 389"
 Cohesion: 0.22
 Nodes (8): CSWINRT_USE_WINDOWS_UI_XAML_PROJECTIONS, System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization, name, version, runtimeOptions, configProperties, framework, tfm
+
+### Community 390 - "Community 390"
+Cohesion: 0.14
+Nodes (10): AegisX, MainWindow_obj1_BindingsTracking, XamlBindingSetters, Boolean, FrameworkElement, InfoBar, MainViewModel, XamlBindingSetters (+2 more)
 
 ### Community 391 - "Community 391"
 Cohesion: 0.22
@@ -1847,9 +1969,29 @@ Nodes (8): assemblyVersion, fileVersion, runtimepack.Microsoft.Windows.SDK.NET.R
 Cohesion: 0.25
 Nodes (8): assemblyVersion, fileVersion, runtimepack.Microsoft.Windows.SDK.NET.Ref/10.0.22621.57, Microsoft.Windows.SDK.NET.dll, WinRT.Runtime.dll, runtime, assemblyVersion, fileVersion
 
+### Community 394 - "Community 394"
+Cohesion: 0.29
+Nodes (10): compile, dependencies, runtime, type, lib/net8.0-windows10.0.19041/CommunityToolkit.WinUI.Triggers.dll, CommunityToolkit.WinUI.Helpers, related, CommunityToolkit.WinUI.Triggers/8.3.260402-preview2 (+2 more)
+
 ### Community 395 - "Community 395"
-Cohesion: 0.25
-Nodes (4): PropertyChangedEventArgs, UIElement, PropertyChangedEventArgs, UIElement
+Cohesion: 0.38
+Nodes (4): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX.Views, RegisterFolderDialog
+
+### Community 397 - "Community 397"
+Cohesion: 0.10
+Nodes (25): compile, framework, msbuildProject, path, runtime, type, bin/placeholder/AegisX.Proxy.dll, libraries (+17 more)
+
+### Community 398 - "Community 398"
+Cohesion: 0.38
+Nodes (4): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX.Views, TrayMenuWindow
+
+### Community 399 - "Community 399"
+Cohesion: 0.14
+Nodes (13): 1. Visual Principles & Invariants, 2. Design Tokens (Dark & Light Themes), 3. Layer Hierarchy & Exact Geometry, 4. Master Choreography Timeline (`speed = 1.0`), 5. Shimmer Gradient Specification (Glyph-Clipped), 6. Full-Window Particle Engine Physics, 7. WinUI 3 (`Microsoft.UI.Composition`) Implementation Guide, AegisX — Launch Intro Animation Specification (+5 more)
+
+### Community 400 - "Community 400"
+Cohesion: 0.38
+Nodes (4): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX.Views, TraySubmenuWindow
 
 ### Community 401 - "Community 401"
 Cohesion: 0.33
@@ -1862,6 +2004,14 @@ Nodes (6): Microsoft.WindowsAppSDK/1.6.241114003, hashPath, path, serviceable, s
 ### Community 403 - "Community 403"
 Cohesion: 0.33
 Nodes (5): GeneratedCodeFiles, GeneratedXamlFiles, GeneratedXamlPagesFiles, GeneratedXbfFiles, MSBuildLogEntries
+
+### Community 404 - "Community 404"
+Cohesion: 0.24
+Nodes (6): DebuggerNonUserCodeAttribute, GeneratedCodeAttribute, AegisX.Views, TraySubmenuWindow, AegisX.Views, TraySubmenuWindow
+
+### Community 405 - "Community 405"
+Cohesion: 0.40
+Nodes (5): buildTransitive/Microsoft.WindowsAppSDK.Foundation.props, buildTransitive/Microsoft.WindowsAppSDK.Foundation.targets, build, type, Microsoft.WindowsAppSDK.Foundation/2.3.12
 
 ### Community 406 - "Community 406"
 Cohesion: 0.33
@@ -1892,12 +2042,12 @@ Cohesion: 0.50
 Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.ApplicationModel.Resources.Projection.dll
 
 ### Community 414 - "Community 414"
-Cohesion: 0.50
-Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.WinUI.dll
+Cohesion: 0.40
+Nodes (5): projectPath, projectPath, projectReferences, F:\\AegisX\\AegisX.Core\\AegisX.Core.csproj, F:\\AegisX\\AegisX.Proxy\\AegisX.Proxy.csproj
 
 ### Community 415 - "Community 415"
-Cohesion: 0.14
-Nodes (5): AegisX, IMainWindow_Bindings, IMainWindow_BindingsScopeConnector, IComponentConnector, IMainWindow_BindingsScopeConnector
+Cohesion: 0.50
+Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.AppLifecycle.Projection.dll
 
 ### Community 416 - "Community 416"
 Cohesion: 0.50
@@ -1928,8 +2078,8 @@ Cohesion: 0.50
 Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.WindowsAppRuntime.Bootstrap.Net.dll
 
 ### Community 423 - "Community 423"
-Cohesion: 0.50
-Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.WinUI.dll
+Cohesion: 0.40
+Nodes (5): Microsoft.NETCore.App, Microsoft.Windows.SDK.NET.Ref.Windows, privateAssets, privateAssets, frameworkReferences
 
 ### Community 424 - "Community 424"
 Cohesion: 0.50
@@ -1942,6 +2092,10 @@ Nodes (4): serviceable, sha512, type, AegisX.Proxy/1.0.0
 ### Community 426 - "Community 426"
 Cohesion: 0.50
 Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.ApplicationModel.Resources.Projection.dll
+
+### Community 428 - "Community 428"
+Cohesion: 0.50
+Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.AppNotifications.Builder.Projection.dll
 
 ### Community 429 - "Community 429"
 Cohesion: 0.50
@@ -1975,17 +2129,33 @@ Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362
 Cohesion: 0.50
 Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.AppLifecycle.Projection.dll
 
+### Community 437 - "Community 437"
+Cohesion: 0.67
+Nodes (3): lib/net6.0-windows10.0.17763.0/Microsoft.Windows.ApplicationModel.DynamicDependency.Projection.dll, related, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.ApplicationModel.DynamicDependency.Projection.dll
+
 ### Community 438 - "Community 438"
 Cohesion: 0.40
 Nodes (3): AgentAddRequest, AgentGuardRequest, AgentMutationResponse
 
+### Community 439 - "Community 439"
+Cohesion: 0.67
+Nodes (3): lib/net6.0-windows10.0.17763.0/Microsoft.Windows.ApplicationModel.Resources.Projection.dll, related, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.ApplicationModel.Resources.Projection.dll
+
+### Community 441 - "Community 441"
+Cohesion: 0.67
+Nodes (3): lib/net6.0-windows10.0.17763.0/Microsoft.Windows.ApplicationModel.WindowsAppRuntime.Projection.dll, related, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.ApplicationModel.WindowsAppRuntime.Projection.dll
+
 ### Community 442 - "Community 442"
-Cohesion: 0.50
-Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.ApplicationModel.WindowsAppRuntime.Projection.dll
+Cohesion: 0.67
+Nodes (3): lib/net6.0-windows10.0.17763.0/Microsoft.Windows.AppLifecycle.Projection.dll, related, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.AppLifecycle.Projection.dll
 
 ### Community 443 - "Community 443"
-Cohesion: 0.50
-Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.ApplicationModel.WindowsAppRuntime.Projection.dll
+Cohesion: 0.40
+Nodes (3): Action, IpcEnvelope, T
+
+### Community 444 - "Community 444"
+Cohesion: 0.67
+Nodes (3): lib/net6.0-windows10.0.17763.0/Microsoft.Windows.AppNotifications.Builder.Projection.dll, related, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.AppNotifications.Builder.Projection.dll
 
 ### Community 445 - "Community 445"
 Cohesion: 0.29
@@ -1995,9 +2165,53 @@ Nodes (6): CancellationToken, DateTimeOffset, IReadOnlySet, SqliteConnectionFact
 Cohesion: 0.50
 Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.WindowsAppRuntime.Bootstrap.Net.dll
 
+### Community 447 - "Community 447"
+Cohesion: 0.67
+Nodes (3): lib/net6.0-windows10.0.17763.0/Microsoft.Windows.AppNotifications.Projection.dll, related, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.AppNotifications.Projection.dll
+
 ### Community 448 - "Community 448"
 Cohesion: 0.50
 Nodes (4): Microsoft.Web.WebView2.Core.Projection/1.0.2651.64, serviceable, sha512, type
+
+### Community 449 - "Community 449"
+Cohesion: 0.67
+Nodes (3): lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Management.Deployment.Projection.dll, related, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Management.Deployment.Projection.dll
+
+### Community 452 - "Community 452"
+Cohesion: 0.67
+Nodes (3): lib/net6.0-windows10.0.17763.0/Microsoft.Windows.PushNotifications.Projection.dll, related, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.PushNotifications.Projection.dll
+
+### Community 454 - "Community 454"
+Cohesion: 0.26
+Nodes (12): compile, framework, msbuildProject, path, runtime, type, bin/placeholder/AegisX.Core.dll, AegisX.Core/1.0.0 (+4 more)
+
+### Community 490 - "Community 490"
+Cohesion: 0.67
+Nodes (3): lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Security.AccessControl.Projection.dll, related, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Security.AccessControl.Projection.dll
+
+### Community 492 - "Community 492"
+Cohesion: 0.67
+Nodes (3): lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Storage.Projection.dll, related, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Storage.Projection.dll
+
+### Community 493 - "Community 493"
+Cohesion: 0.50
+Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.AppNotifications.Builder.Projection.dll
+
+### Community 494 - "Community 494"
+Cohesion: 0.50
+Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.ApplicationModel.WindowsAppRuntime.Projection.dll
+
+### Community 495 - "Community 495"
+Cohesion: 0.50
+Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.Windows.AppLifecycle.Projection.dll
+
+### Community 496 - "Community 496"
+Cohesion: 0.50
+Nodes (4): assemblyVersion, fileVersion, localPath, lib/net6.0-windows10.0.18362.0/Microsoft.WinUI.dll
+
+### Community 497 - "Community 497"
+Cohesion: 0.50
+Nodes (4): Microsoft.WindowsAppSDK, target, version, dependencies
 
 ### Community 498 - "Community 498"
 Cohesion: 0.25
@@ -2007,33 +2221,41 @@ Nodes (5): Queue, BoundedRequestSet, HashSet, int, object
 Cohesion: 0.33
 Nodes (5): DashboardKpis, IReadOnlyCollection, ProjectWorkspace, DashboardKpis, IReadOnlyCollection
 
+### Community 500 - "Community 500"
+Cohesion: 0.50
+Nodes (4): restoreAuditProperties, auditLevel, auditMode, enableAudit
+
 ### Community 501 - "Community 501"
-Cohesion: 0.40
-Nodes (6): buildTransitive/Microsoft.Windows.SDK.BuildTools.MSIX.props, buildTransitive/Microsoft.Windows.SDK.BuildTools.MSIX.targets, build, type, Microsoft.Windows.SDK.BuildTools.MSIX/1.7.251221100, Microsoft.Windows.SDK.BuildTools.MSIX/1.7.251221100
+Cohesion: 0.50
+Nodes (4): sources, C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\, C:\\Users\\abhay\\.nuget\\packages, https://api.nuget.org/v3/index.json
 
 ### Community 502 - "Community 502"
-Cohesion: 0.60
-Nodes (3): IEnumerable, TelemetryCall, TelemetryFilter
+Cohesion: 0.67
+Nodes (3): lib/net6.0-windows10.0.17763.0/Microsoft.Windows.System.Power.Projection.dll, related, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.System.Power.Projection.dll
+
+### Community 503 - "Community 503"
+Cohesion: 0.67
+Nodes (3): lib/net6.0-windows10.0.17763.0/Microsoft.Windows.System.Projection.dll, related, lib/net6.0-windows10.0.17763.0/Microsoft.Windows.System.Projection.dll
 
 ## Knowledge Gaps
-- **2458 isolated node(s):** `PolicyRuleDecision`, `IReadOnlyCollection`, `WorkspaceAncestorRef`, `TelemetryCall`, `PendingApprovalRequest` (+2453 more)
+- **2535 isolated node(s):** `PolicyRuleDecision`, `IReadOnlyCollection`, `WorkspaceAncestorRef`, `TelemetryCall`, `PendingApprovalRequest` (+2530 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **26 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **28 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
+- **Why does `ProjectsRulesPage` connect `Community 2` to `Community 193`, `Community 292`, `Community 182`, `Community 124`, `Community 351`?**
+  _High betweenness centrality (0.077) - this node is a cross-community bridge._
 - **Why does `Views/ProjectsRulesPage.xaml` connect `Community 292` to `Community 2`, `Community 23`?**
-  _High betweenness centrality (0.095) - this node is a cross-community bridge._
-- **Why does `DndCliPromptWindow` connect `Community 318` to `Community 281`, `Community 498`, `Community 349`?**
-  _High betweenness centrality (0.092) - this node is a cross-community bridge._
-- **Why does `WindowsNotificationService` connect `Community 360` to `Community 354`, `Community 230`, `Community 74`, `Community 498`, `Community 57`, `Community 349`, `Community 318`?**
-  _High betweenness centrality (0.092) - this node is a cross-community bridge._
+  _High betweenness centrality (0.068) - this node is a cross-community bridge._
+- **Why does `DndCliPromptWindow` connect `Community 318` to `Community 498`, `Community 243`, `Community 349`?**
+  _High betweenness centrality (0.064) - this node is a cross-community bridge._
 - **What connects `PolicyRuleDecision`, `IReadOnlyCollection`, `WorkspaceAncestorRef` to the rest of the system?**
-  _2458 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _2535 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Community 0` be split into smaller, more focused modules?**
   _Cohesion score 0.0594059405940594 - nodes in this community are weakly interconnected._
 - **Should `Community 1` be split into smaller, more focused modules?**
   _Cohesion score 0.062388591800356503 - nodes in this community are weakly interconnected._
 - **Should `Community 2` be split into smaller, more focused modules?**
-  _Cohesion score 0.09059233449477352 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.08181818181818182 - nodes in this community are weakly interconnected._

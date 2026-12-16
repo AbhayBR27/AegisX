@@ -888,7 +888,21 @@ public sealed class WindowsNotificationService : IDisposable
                     using var icoStream = File.OpenRead(icoPath);
                     using IRandomAccessStream ras = icoStream.AsRandomAccessStream();
                     var decoder = await BitmapDecoder.CreateAsync(ras).AsTask().ConfigureAwait(false);
-                    using var softwareBitmap = await decoder
+                    uint bestFrameIdx = 0;
+                    uint bestWidth = 0;
+                    uint frameCount = decoder.FrameCount;
+                    for (uint i = 0; i < frameCount; i++)
+                    {
+                        var frame = await decoder.GetFrameAsync(i).AsTask().ConfigureAwait(false);
+                        if (frame.PixelWidth >= bestWidth)
+                        {
+                            bestWidth = frame.PixelWidth;
+                            bestFrameIdx = i;
+                        }
+                    }
+
+                    var targetFrame = await decoder.GetFrameAsync(bestFrameIdx).AsTask().ConfigureAwait(false);
+                    using var softwareBitmap = await targetFrame
                         .GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied)
                         .AsTask()
                         .ConfigureAwait(false);

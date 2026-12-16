@@ -1,12 +1,15 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using AegisX.Models;
 using AegisX.Services;
 using AegisX.ViewModels;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 
 namespace AegisX.Views;
 
@@ -20,6 +23,44 @@ public sealed partial class DashboardPage : Page
     public DashboardPage()
     {
         InitializeComponent();
+    }
+
+    public void PlayEntranceReveal()
+    {
+        AnimateCardReveal(DashboardHeaderRow, TimeSpan.FromMilliseconds(80));
+        AnimateCardReveal(DashboardKpiRow, TimeSpan.FromMilliseconds(150));
+        AnimateCardReveal(WorkspacesCard, TimeSpan.FromMilliseconds(220));
+        AnimateCardReveal(RecentActivityCard, TimeSpan.FromMilliseconds(280));
+    }
+
+    private static void AnimateCardReveal(UIElement target, TimeSpan delay)
+    {
+        ElementCompositionPreview.SetIsTranslationEnabled(target, true);
+        var visual = ElementCompositionPreview.GetElementVisual(target);
+        var compositor = visual.Compositor;
+
+        var easing = compositor.CreateCubicBezierEasingFunction(
+            new Vector2(0.16f, 1.0f),
+            new Vector2(0.30f, 1.0f));
+        var duration = TimeSpan.FromMilliseconds(680);
+
+        visual.Opacity = 0f;
+        visual.Properties.InsertVector3("Translation", new Vector3(0f, 12f, 0f));
+
+        var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
+        opacityAnim.InsertKeyFrame(0f, 0f);
+        opacityAnim.InsertKeyFrame(1f, 1f, easing);
+        opacityAnim.Duration = duration;
+        opacityAnim.DelayTime = delay;
+
+        var slideAnim = compositor.CreateScalarKeyFrameAnimation();
+        slideAnim.InsertKeyFrame(0f, 12f);
+        slideAnim.InsertKeyFrame(1f, 0f, easing);
+        slideAnim.Duration = duration;
+        slideAnim.DelayTime = delay;
+
+        visual.StartAnimation("Opacity", opacityAnim);
+        visual.StartAnimation("Translation.Y", slideAnim);
     }
 
     private void OnWorkspaceToggleLoaded(object sender, RoutedEventArgs e)

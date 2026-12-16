@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AegisX — Windows App Icon &amp; Wordmark Definition</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    /* =========================================================================
+       AegisX Solid Sage Design Tokens (Dark & Light)
+       ========================================================================= */
+    :root,
+    [data-theme="dark"] {
+      --bg-page: #111512;
+      --bg-canvas: #191E1A;
+      --bg-surface: #242B25;
+      --bg-surface-low: #1E241F;
+      --bg-surface-high: #2B332C;
+      --border-outline: #374138;
+      --border-subtle: rgba(226, 236, 228, 0.08);
+      --text-primary: #EDF2EE;
+      --text-secondary: #A6B4A9;
+      --text-muted: #7B8B7F;
+      --accent: #91B69A;
+      --accent-strong: #A8CCB1;
+      --accent-soft: rgba(145, 182, 154, 0.14);
+      --btn-active-bg: #91B69A;
+      --btn-active-text: #151B16;
+      --card-shadow: 0 24px 64px -18px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(145, 182, 154, 0.12);
+    }
+
+    [data-theme="light"] {
+      --bg-page: #EAEFE9;
+      --bg-canvas: #F5F7F3;
+      --bg-surface: #FFFFFF;
+      --bg-surface-low: #F8FAF7;
+      --bg-surface-high: #EDF2EC;
+      --border-outline: #D8E0D8;
+      --border-subtle: rgba(45, 58, 49, 0.09);
+      --text-primary: #1B231E;
+      --text-secondary: #58665D;
+      --text-muted: #7C8B81;
+      --accent: #71977F;
+      --accent-strong: #557B64;
+      --accent-soft: rgba(113, 151, 127, 0.14);
+      --btn-active-bg: #1B231E;
+      --btn-active-text: #F5F7F3;
+      --card-shadow: 0 22px 54px -18px rgba(32, 44, 36, 0.16), 0 0 0 1px rgba(40, 52, 44, 0.08);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      min-height: 100%;
+      overflow-x: hidden;
+      overflow-y: auto;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      transition: background-color 0.24s ease, color 0.24s ease;
+    }
+
+    .page-wrap {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 20px 18px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* =========================================================================
+       Top Header & Controls Bar
+       ========================================================================= */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-outline);
+    }
+
+    .brand-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-title h1 {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-title h1 span {
+      color: var(--accent);
+    }
+
+    .brand-sub {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 1px;
+    }
+
+    .controls-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--bg-surface-low);
+      border: 1px solid var(--border-outline);
+      gap: 2px;
+    }
+
+    .seg-group button {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background-color 0.16s ease, color 0.16s ease;
+      white-space: nowrap;
+    }
+
+    .seg-group button.active {
+      background: var(--btn-active-bg);
+      color: var(--btn-active-text);
+    }
+
+    /* =========================================================================
+       Main Two-Column Studio Grid
+       ========================================================================= */
+    .studio-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.98fr);
+      gap: 16px;
+      align-items: start;
+    }
+
+    .panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-outline);
+      border-radius: 16px;
+      box-shadow: var(--card-shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-header {
+      padding: 12px 16px;
+      background: var(--bg-surface-low);
+      border-bottom: 1px solid var(--border-outline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .panel-header-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .panel-header-meta {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    /* =========================================================================
+       Dual Canvas Showcase (Windows App Icon + Separate "AegisX" Wordmark)
+       ========================================================================= */
+    .dual-canvas-stage {
+      padding: 18px 16px;
+      background: var(--bg-canvas);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .canvas-pair {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+    }
+
+    .canvas-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 14px 16px 12px;
+      border-radius: 14px;
+      background: var(--bg-surface-low);
+      border: 1px solid var(--border-outline);
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .canvas-card-label {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    .canvas-card-label strong {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    /* Fixed 1:1 square icon canvas — never stretches */
+    #logoCanvas {
+      display: block;
+      flex-shrink: 0;
+      width: 224px;
+      height: 224px;
+      aspect-ratio: 1 / 1;
+    }
+
+    /* Fixed aspect-ratio "AegisX" wordmark canvas — never stretches */
+    #wordmarkCanvas {
+      display: block;
+      flex-shrink: 0;
+      width: 224px;
+      height: 84px;
+      aspect-ratio: 224 / 84;
+    }
+
+    .stage-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--text-secondary);
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-outline);
+    }
+
+    /* =========================================================================
+       Multi-Resolution Windows Icon Preview Strip
+       ========================================================================= */
+    .ico-strip {
+      padding: 12px 16px;
+      background: var(--bg-surface-low);
+      border-top: 1px solid var(--border-outline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      transition: background-color 0.2s ease;
+    }
+
+    .ico-strip[data-taskbar="dark"] {
+      background: #181B19;
+      color: #EDF2EE;
+    }
+
+    .ico-strip[data-taskbar="light"] {
+      background: #EEF2ED;
+      color: #1B231E;
+    }
+
+    .ico-samples {
+      display: flex;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .ico-sample {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .ico-sample canvas {
+      display: block;
+      flex-shrink: 0;
+      image-rendering: auto;
+    }
+
+    .ico-sample span {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      opacity: 0.78;
+    }
+
+    .taskbar-toggle {
+      appearance: none;
+      border: 1px solid rgba(145, 182, 154, 0.35);
+      background: rgba(145, 182, 154, 0.14);
+      color: inherit;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    /* =========================================================================
+       Export Action Bar
+       ========================================================================= */
+    .export-bar {
+      padding: 12px 16px;
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border-outline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .export-left {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .btn-action {
+      appearance: none;
+      border: 1px solid var(--border-outline);
+      background: var(--bg-surface-low);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 11px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      white-space: nowrap;
+    }
+
+    .btn-action:hover {
+      border-color: var(--accent);
+    }
+
+    .btn-action:active {
+      transform: scale(0.97);
+    }
+
+    .btn-action.primary {
+      background: var(--btn-active-bg);
+      color: var(--btn-active-text);
+      border-color: transparent;
+    }
+
+    /* =========================================================================
+       Right Panel: Architectural & Geometric Definition
+       ========================================================================= */
+    .def-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .def-section h2 {
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      margin-bottom: 6px;
+      color: var(--text-primary);
+    }
+
+    .def-section p {
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+    }
+
+    .layer-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .layer-item {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--bg-surface-low);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .layer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .layer-spec {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      color: var(--accent-strong);
+      font-weight: 600;
+    }
+
+    .layer-desc {
+      font-size: 12px;
+      line-height: 1.48;
+      color: var(--text-secondary);
+    }
+
+    .layer-desc code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+    }
+
+    .code-box {
+      padding: 11px 12px;
+      border-radius: 10px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-outline);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* =========================================================================
+       Toast Feedback Banner (No alert() used)
+       ========================================================================= */
+    .toast-msg {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      z-index: 50;
+      padding: 9px 14px;
+      border-radius: 10px;
+      background: var(--btn-active-bg);
+      color: var(--btn-active-text);
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: 0 10px 26px -6px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .toast-msg.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @media (max-width: 900px) {
+      .studio-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page-wrap">
+    <!-- Top Header & Controls -->
+    <header class="top-bar">
+      <div class="brand-title">
+        <div>
+          <h1>Aegis<span>X</span> Brand &amp; Windows App Icon</h1>
+          <div class="brand-sub">256 &times; 256 .ICO Emblem + &ldquo;AegisX&rdquo; Wordmark Style</div>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <div class="seg-group" role="group" aria-label="Theme">
+          <button type="button" class="active" data-theme-choice="dark">Dark</button>
+          <button type="button" data-theme-choice="light">Light</button>
+        </div>
+
+        <div class="seg-group" role="group" aria-label="Icon style">
+          <button type="button" class="active" data-icon-style="transparent">Transparent</button>
+          <button type="button" data-icon-style="tile">Win11 Tile</button>
+        </div>
+
+        <div class="seg-group" role="group" aria-label="View mode">
+          <button type="button" class="active" data-view-mode="clean">Clean</button>
+          <button type="button" data-view-mode="blueprint">Blueprint</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Two-Column Studio -->
+    <main class="studio-grid">
+      <!-- Left Column: Visual Canvas (Icon + Separate Wordmark Section) -->
+      <section class="panel" aria-label="Visual Canvas">
+        <div class="panel-header">
+          <span class="panel-header-title">Visual Canvas</span>
+          <span class="panel-header-meta" id="metaSize">256 &times; 256 px &bull; DPR Crisp</span>
+        </div>
+
+        <div class="dual-canvas-stage">
+          <div class="canvas-pair">
+            <!-- Section 1: Windows App Icon Canvas -->
+            <div class="canvas-card">
+              <div class="canvas-card-label">
+                <strong>Windows App Icon</strong>
+                <span>1:1 &bull; 256px</span>
+              </div>
+              <canvas id="logoCanvas"></canvas>
+            </div>
+
+            <!-- Section 2: Separate "AegisX" Wordmark Style Canvas -->
+            <div class="canvas-card">
+              <div class="canvas-card-label">
+                <strong>&ldquo;AegisX&rdquo; Wordmark</strong>
+                <span>800 &bull; -0.025em</span>
+              </div>
+              <canvas id="wordmarkCanvas"></canvas>
+            </div>
+          </div>
+
+          <div class="stage-badge" id="metaBadge">256 &times; 256 &bull; Transparent .ICO + Wordmark</div>
+        </div>
+
+        <!-- Multi-Resolution Windows Shell & System Tray Preview Strip -->
+        <div class="ico-strip" id="icoStrip" data-taskbar="dark">
+          <div class="ico-samples" id="icoSamples"></div>
+          <button type="button" class="taskbar-toggle" id="btnTaskbarBg" title="Toggle simulated Windows taskbar background">
+            Taskbar: Dark
+          </button>
+        </div>
+
+        <!-- Export Controls -->
+        <div class="export-bar">
+          <div class="export-left">
+            <button type="button" class="btn-action" id="btnCopySvg">Icon SVG</button>
+            <button type="button" class="btn-action" id="btnCopyWordmarkSvg">Wordmark SVG</button>
+            <button type="button" class="btn-action" id="btnCopyXaml">WinUI XAML</button>
+            <button type="button" class="btn-action" id="btnDownloadPng">PNG (256px)</button>
+          </div>
+          <button type="button" class="btn-action primary" id="btnDownloadIco">Download aegis-logo.ico</button>
+        </div>
+      </section>
+
+      <!-- Right Column: Architectural & Geometric Definition -->
+      <section class="panel" aria-label="Logo and Wordmark Definition">
+        <div class="panel-header">
+          <span class="panel-header-title">Logo &amp; Wordmark Definition</span>
+          <span class="panel-header-meta">Windows 10 / 11 + WinUI 3</span>
+        </div>
+
+        <div class="def-body">
+          <div class="def-section">
+            <h2>1. Symbolic Identity</h2>
+            <p>
+              The <strong>AegisX</strong> mark pairs a precision-beveled <strong>Aegis</strong> containment shield
+              (kernel/IPC workspace isolation) with an interlocking dual-tone <strong>X</strong> checkpoint centered
+              at <code>(128, 128)</code> (deterministic <em>Allow</em> vs. <em>Block</em> policy enforcement).
+              For Windows desktop integration, the emblem is normalized onto a <code>256 &times; 256</code> square
+              <code>.ico</code> grid while the <strong>&ldquo;AegisX&rdquo;</strong> wordmark is kept as a separate
+              typographic lockup for splash screens, title bars, and documentation.
+            </p>
+          </div>
+
+          <div class="def-section">
+            <h2>2. Six-Layer Construction</h2>
+            <div class="layer-list">
+              <div class="layer-item">
+                <div class="layer-head">
+                  <span>Layer 1 &mdash; Outer Shield Perimeter</span>
+                  <span class="layer-spec">256 &times; 256 Grid &bull; 24px Safe Margin</span>
+                </div>
+                <div class="layer-desc">
+                  Crisp chamfered crown and curved lower defense hull bounded inside <code>[46..210, 24..230]</code>
+                  with a <code>6.5px</code> round-joined sage perimeter stroke (<code>#91B69A</code> Dark /
+                  <code>#7EA58B</code> Light).
+                </div>
+              </div>
+
+              <div class="layer-item">
+                <div class="layer-head">
+                  <span>Layer 2 &mdash; Grounded Shield Body</span>
+                  <span class="layer-spec">#1C251F / #212C25 Opaque Base</span>
+                </div>
+                <div class="layer-desc">
+                  Uses a solid deep sage-charcoal shield body so the icon stays high-contrast over
+                  <strong>both</strong> Dark (<code>#181B19</code>) and Light (<code>#EEF2ED</code>) Windows taskbars
+                  and system trays.
+                </div>
+              </div>
+
+              <div class="layer-item">
+                <div class="layer-head">
+                  <span>Layer 3 &mdash; Inner Containment Contour</span>
+                  <span class="layer-spec">34% Sage Hairline &bull; &gt; 32px Only</span>
+                </div>
+                <div class="layer-desc">
+                  Parallel inner shield trace inset <code>~15.2px</code> inside the outer perimeter, automatically
+                  suppressed at <code>&le; 32px</code> so small tray and taskbar icons stay clean.
+                </div>
+              </div>
+
+              <div class="layer-item">
+                <div class="layer-head">
+                  <span>Layer 4 &mdash; Interlocking Geometric X</span>
+                  <span class="layer-spec">Center (128, 126) &bull; Hinting Boost</span>
+                </div>
+                <div class="layer-desc">
+                  Primary slash <code>(100, 96) &rarr; (156, 156)</code> in bright ivory (<code>#F2F6F3</code>) crossed
+                  by secondary slash <code>(156, 96) &rarr; (100, 156)</code> in luminous sage (<code>#98CCA6</code>),
+                  with automatic <code>1.38&times;</code> stroke hinting at <code>16&ndash;32px</code>.
+                </div>
+              </div>
+
+              <div class="layer-item">
+                <div class="layer-head">
+                  <span>Layer 5 &mdash; Multi-Size .ICO Container</span>
+                  <span class="layer-spec">16, 24, 32, 48, 64, 256 px RGBA</span>
+                </div>
+                <div class="layer-desc">
+                  Packs all six standard Windows PNG-compressed icon frames into a single binary
+                  <code>aegis-logo.ico</code> ready for <code>&lt;ApplicationIcon&gt;</code>, Win32
+                  <code>LoadImageW</code>, and <code>Shell_NotifyIconW</code>.
+                </div>
+              </div>
+
+              <div class="layer-item">
+                <div class="layer-head">
+                  <span>Layer 6 &mdash; &ldquo;AegisX&rdquo; Wordmark Style</span>
+                  <span class="layer-spec">Plus Jakarta Sans 800 &bull; -0.025em</span>
+                </div>
+                <div class="layer-desc">
+                  Rendered separately from the square <code>.ico</code> mark: <strong>Aegis</strong> in primary
+                  foreground (<code>#EDF2EE</code> Dark / <code>#1B231E</code> Light) + <code>0.5px</code> optical
+                  gap + <strong>X</strong> in signature sage (<code>#91B69A</code> Dark / <code>#71977F</code> Light)
+                  with manual kerning disabled (<code>kern: 0</code>).
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="def-section">
+            <h2>3. Canonical Vector &amp; Typography Spec</h2>
+            <div class="code-box">Icon Grid    : 256 x 256 (1:1 Square, 24px optical safe margin)
+Shield Outer : M128 24 L210 55.6 V123.5 C210 177.3 174.4 214.1 128 230 C81.6 214.1 46 177.3 46 123.5 V55.6 Z
+Shield Inner : M128 39.2 L194.8 65.2 V122.8 C194.8 168.0 165.3 199.3 128 213.6 C90.7 199.3 61.2 168.0 61.2 122.8 V65.2 Z
+Shield X     : M100 96 L156 156 (#F2F6F3)  |  M156 96 L100 156 (#98CCA6)
+Win11 Tile   : Rect(14, 14, 228, 228, rx=48)
+ICO Frames   : 16x16, 24x24, 32x32, 48x48, 64x64, 256x256 (32-bit RGBA PNG)
+Wordmark     : Plus Jakarta Sans 800, 36px, -0.025em, kern 0 | "Aegis" (#EDF2EE/#1B231E) + 0.5px + "X" (#91B69A/#71977F)</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast-msg" id="toastMsg" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const rootEl = document.documentElement;
+      const canvas = document.getElementById('logoCanvas');
+      const ctx = canvas.getContext('2d');
+      const wordmarkCanvas = document.getElementById('wordmarkCanvas');
+      const wctx = wordmarkCanvas.getContext('2d');
+
+      const metaSize = document.getElementById('metaSize');
+      const metaBadge = document.getElementById('metaBadge');
+      const icoStrip = document.getElementById('icoStrip');
+      const icoSamples = document.getElementById('icoSamples');
+      const toastMsg = document.getElementById('toastMsg');
+
+      const btnCopySvg = document.getElementById('btnCopySvg');
+      const btnCopyWordmarkSvg = document.getElementById('btnCopyWordmarkSvg');
+      const btnCopyXaml = document.getElementById('btnCopyXaml');
+      const btnDownloadPng = document.getElementById('btnDownloadPng');
+      const btnDownloadIco = document.getElementById('btnDownloadIco');
+      const btnTaskbarBg = document.getElementById('btnTaskbarBg');
+
+      // Logical canvas dimensions (fixed aspect ratios, never stretched)
+      const ICON_SIZE = 256;
+      const ICON_CSS = 224;
+      const WM_W = 224;
+      const WM_H = 84;
+      const ICO_FRAMES = [256, 64, 48, 32, 24, 16];
+      const PREVIEW_SIZES = [64, 48, 32, 24, 16];
+
+      let theme = 'dark';
+      let showGuides = false;
+      let iconStyle = 'transparent'; // 'transparent' | 'tile'
+      let taskbarPreview = 'dark';
+      let toastTimer = null;
+
+      const PALETTES = {
+        dark: {
+          tileFill: '#191E1A',
+          tileStroke: '#374138',
+          shieldFill: '#1C251F',
+          shieldStroke: '#91B69A',
+          innerStroke: 'rgba(145, 182, 154, 0.34)',
+          xPrimary: '#F2F6F3',
+          xAccent: '#98CCA6',
+          wordAegis: '#EDF2EE',
+          wordX: '#91B69A',
+          guideGrid: 'rgba(145, 182, 154, 0.10)',
+          guideAxis: 'rgba(145, 182, 154, 0.38)',
+          guideSafe: 'rgba(168, 204, 177, 0.30)',
+          guideNode: '#A8CCB1',
+          guideText: 'rgba(237, 242, 238, 0.74)'
+        },
+        light: {
+          tileFill: '#F5F7F3',
+          tileStroke: '#C8D3C8',
+          shieldFill: '#212C25',
+          shieldStroke: '#7EA58B',
+          innerStroke: 'rgba(145, 182, 154, 0.34)',
+          xPrimary: '#F5F8F6',
+          xAccent: '#98CCA6',
+          wordAegis: '#1B231E',
+          wordX: '#71977F',
+          guideGrid: 'rgba(45, 58, 49, 0.08)',
+          guideAxis: 'rgba(85, 123, 100, 0.38)',
+          guideSafe: 'rgba(85, 123, 100, 0.30)',
+          guideNode: '#557B64',
+          guideText: 'rgba(27, 35, 30, 0.70)'
+        }
+      };
+
+      function showToast(text) {
+        toastMsg.textContent = text;
+        toastMsg.classList.add('show');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastMsg.classList.remove('show');
+        }, 2200);
+      }
+
+      // =======================================================================
+      // Vector Path Helpers (256 x 256 Master Grid)
+      // =======================================================================
+      function traceOuterShield(c) {
+        c.beginPath();
+        c.moveTo(128, 24);
+        c.lineTo(210, 55.6);
+        c.lineTo(210, 123.5);
+        c.bezierCurveTo(210, 177.3, 174.4, 214.1, 128, 230);
+        c.bezierCurveTo(81.6, 214.1, 46, 177.3, 46, 123.5);
+        c.lineTo(46, 55.6);
+        c.closePath();
+      }
+
+      function traceInnerShield(c) {
+        c.beginPath();
+        c.moveTo(128, 39.2);
+        c.lineTo(194.8, 65.2);
+        c.lineTo(194.8, 122.8);
+        c.bezierCurveTo(194.8, 168.0, 165.3, 199.3, 128, 213.6);
+        c.bezierCurveTo(90.7, 199.3, 61.2, 168.0, 61.2, 122.8);
+        c.lineTo(61.2, 65.2);
+        c.closePath();
+      }
+
+      function traceRoundedRect(c, x, y, w, h, r) {
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.lineTo(x + w - r, y);
+        c.quadraticCurveTo(x + w, y, x + w, y + r);
+        c.lineTo(x + w, y + h - r);
+        c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        c.lineTo(x + r, y + h);
+        c.quadraticCurveTo(x, y + h, x, y + h - r);
+        c.lineTo(x, y + r);
+        c.quadraticCurveTo(x, y, x + r, y);
+        c.closePath();
+      }
+
+      function drawBlueprintGuides(c, p) {
+        c.save();
+        // 16px structural grid
+        c.strokeStyle = p.guideGrid;
+        c.lineWidth = 1;
+        for (let step = 16; step < ICON_SIZE; step += 16) {
+          c.beginPath();
+          c.moveTo(step, 0);
+          c.lineTo(step, ICON_SIZE);
+          c.stroke();
+
+          c.beginPath();
+          c.moveTo(0, step);
+          c.lineTo(ICON_SIZE, step);
+          c.stroke();
+        }
+
+        // 24px optical safe area box
+        c.strokeStyle = p.guideSafe;
+        c.setLineDash([4, 4]);
+        c.strokeRect(24, 24, 208, 208);
+        c.setLineDash([]);
+
+        // Center axes
+        c.strokeStyle = p.guideAxis;
+        c.beginPath();
+        c.moveTo(128, 8);
+        c.lineTo(128, 248);
+        c.moveTo(8, 128);
+        c.lineTo(248, 128);
+        c.stroke();
+
+        // Key anchor nodes
+        const nodes = [
+          [128, 24],
+          [210, 55.6],
+          [46, 55.6],
+          [128, 230],
+          [128, 126]
+        ];
+        c.fillStyle = p.guideNode;
+        for (const [nx, ny] of nodes) {
+          c.beginPath();
+          c.arc(nx, ny, 3.2, 0, Math.PI * 2);
+          c.fill();
+        }
+
+        c.font = '600 9.5px "JetBrains Mono", monospace';
+        c.fillStyle = p.guideText;
+        c.fillText('24px safe', 28, 20);
+        c.fillText('(128,126)', 134, 122);
+        c.restore();
+      }
+
+      /**
+       * Renders the 256x256 square Windows App Icon at any target pixel size
+       * with automatic stroke hinting at <= 32px for crisp tray/taskbar icons.
+       */
+      function drawWindowsAppIcon(targetCtx, p, targetPx) {
+        const scale = targetPx / ICON_SIZE;
+        const isSmall = targetPx <= 32;
+        const hintBoost = isSmall ? 1.38 : 1.0;
+
+        targetCtx.save();
+        targetCtx.scale(scale, scale);
+
+        // Optional Windows 11 rounded squircle tile
+        if (iconStyle === 'tile') {
+          traceRoundedRect(targetCtx, 14, 14, 228, 228, 48);
+          targetCtx.fillStyle = p.tileFill;
+          targetCtx.fill();
+          targetCtx.lineWidth = 4 * hintBoost;
+          targetCtx.strokeStyle = p.tileStroke;
+          targetCtx.stroke();
+        }
+
+        // Layer 2: Grounded opaque shield body
+        traceOuterShield(targetCtx);
+        targetCtx.fillStyle = p.shieldFill;
+        targetCtx.fill();
+
+        // Layer 3: Inner containment contour (omitted <= 32px to avoid subpixel blur)
+        if (!isSmall) {
+          traceInnerShield(targetCtx);
+          targetCtx.lineWidth = 3.2;
+          targetCtx.strokeStyle = p.innerStroke;
+          targetCtx.stroke();
+        }
+
+        // Layer 1: Outer shield perimeter
+        traceOuterShield(targetCtx);
+        targetCtx.lineWidth = 6.5 * hintBoost;
+        targetCtx.lineJoin = 'round';
+        targetCtx.lineCap = 'round';
+        targetCtx.strokeStyle = p.shieldStroke;
+        targetCtx.stroke();
+
+        // Layer 4: Interlocking geometric X
+        targetCtx.lineCap = 'round';
+        targetCtx.lineWidth = 8.4 * hintBoost;
+
+        targetCtx.beginPath();
+        targetCtx.moveTo(100, 96);
+        targetCtx.lineTo(156, 156);
+        targetCtx.strokeStyle = p.xPrimary;
+        targetCtx.stroke();
+
+        targetCtx.beginPath();
+        targetCtx.moveTo(156, 96);
+        targetCtx.lineTo(100, 156);
+        targetCtx.strokeStyle = p.xAccent;
+        targetCtx.stroke();
+
+        targetCtx.restore();
+      }
+
+      // =======================================================================
+      // Multi-Resolution Windows Icon Preview Strip
+      // =======================================================================
+      function renderPreviewStrip(p) {
+        icoSamples.innerHTML = '';
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        PREVIEW_SIZES.forEach((sz) => {
+          const item = document.createElement('div');
+          item.className = 'ico-sample';
+
+          const c = document.createElement('canvas');
+          c.style.width = `${sz}px`;
+          c.style.height = `${sz}px`;
+          c.width = Math.round(sz * dpr);
+          c.height = Math.round(sz * dpr);
+
+          const sctx = c.getContext('2d');
+          sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          drawWindowsAppIcon(sctx, p, sz);
+
+          const label = document.createElement('span');
+          label.textContent = `${sz}px`;
+
+          item.appendChild(c);
+          item.appendChild(label);
+          icoSamples.appendChild(item);
+        });
+      }
+
+      // =======================================================================
+      // Separate "AegisX" Wordmark Style Canvas Renderer
+      // =======================================================================
+      function renderWordmark() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        wordmarkCanvas.style.width = `${WM_W}px`;
+        wordmarkCanvas.style.height = `${WM_H}px`;
+        wordmarkCanvas.width = Math.round(WM_W * dpr);
+        wordmarkCanvas.height = Math.round(WM_H * dpr);
+
+        const p = PALETTES[theme];
+        const fontSize = 42;
+        const tracking = -0.025 * fontSize;
+        const opticalGapX = 0.6;
+        const letters = ['A', 'e', 'g', 'i', 's', 'X'];
+        const fontSpec = `800 ${fontSize}px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+
+        wctx.save();
+        wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        wctx.clearRect(0, 0, WM_W, WM_H);
+
+        wctx.font = fontSpec;
+        wctx.textBaseline = 'alphabetic';
+        wctx.textAlign = 'left';
+
+        const advances = [];
+        let totalWidth = 0;
+        for (let i = 0; i < letters.length; i++) {
+          const w = wctx.measureText(letters[i]).width;
+          advances.push(w);
+          totalWidth += w;
+          if (i < letters.length - 1) totalWidth += tracking;
+          if (i === 4) totalWidth += opticalGapX;
+        }
+
+        const startX = (WM_W - totalWidth) / 2;
+        const baselineY = 55;
+        const capTopY = baselineY - Math.round(fontSize * 0.72);
+        const xHeightY = baselineY - Math.round(fontSize * 0.53);
+
+        if (showGuides) {
+          wctx.save();
+          wctx.strokeStyle = p.guideSafe;
+          wctx.lineWidth = 1;
+          wctx.setLineDash([3, 3]);
+
+          [capTopY, xHeightY, baselineY].forEach((gy) => {
+            wctx.beginPath();
+            wctx.moveTo(10, gy);
+            wctx.lineTo(WM_W - 10, gy);
+            wctx.stroke();
+          });
+
+          wctx.strokeRect(startX - 4, capTopY - 4, totalWidth + 8, baselineY - capTopY + 12);
+          wctx.setLineDash([]);
+
+          let splitX = startX;
+          for (let i = 0; i < 5; i++) {
+            splitX += advances[i] + tracking;
+          }
+          wctx.strokeStyle = p.guideAxis;
+          wctx.beginPath();
+          wctx.moveTo(splitX, 12);
+          wctx.lineTo(splitX, WM_H - 10);
+          wctx.stroke();
+
+          wctx.font = '600 9px "JetBrains Mono", monospace';
+          wctx.fillStyle = p.guideText;
+          wctx.fillText('cap', 12, capTopY - 4);
+          wctx.fillText('base', 12, baselineY + 11);
+          wctx.fillText('+0.5px X', splitX + 4, 15);
+          wctx.restore();
+        }
+
+        wctx.font = fontSpec;
+        let cursorX = startX;
+        for (let i = 0; i < letters.length; i++) {
+          if (i === 5) cursorX += opticalGapX;
+          wctx.fillStyle = i === 5 ? p.wordX : p.wordAegis;
+          wctx.fillText(letters[i], cursorX, baselineY);
+          cursorX += advances[i] + tracking;
+        }
+
+        wctx.restore();
+      }
+
+      // =======================================================================
+      // Master Render Orchestrator
+      // =======================================================================
+      function renderAll() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        canvas.style.width = `${ICON_CSS}px`;
+        canvas.style.height = `${ICON_CSS}px`;
+        canvas.width = Math.round(ICON_CSS * dpr);
+        canvas.height = Math.round(ICON_CSS * dpr);
+
+        const scaleToLogical = (ICON_CSS * dpr) / ICON_SIZE;
+        const p = PALETTES[theme];
+
+        metaSize.textContent = '256 × 256 px • DPR Crisp';
+        metaBadge.textContent = iconStyle === 'transparent'
+          ? '256 × 256 • Transparent .ICO + Wordmark'
+          : '256 × 256 • Win11 Tile + Wordmark';
+
+        ctx.save();
+        ctx.setTransform(scaleToLogical, 0, 0, scaleToLogical, 0, 0);
+        ctx.clearRect(0, 0, ICON_SIZE, ICON_SIZE);
+
+        if (showGuides) {
+          drawBlueprintGuides(ctx, p);
+        }
+
+        drawWindowsAppIcon(ctx, p, ICON_SIZE);
+        ctx.restore();
+
+        renderPreviewStrip(p);
+        renderWordmark();
+      }
+
+      // =======================================================================
+      // SVG, WinUI 3 XAML, 256px PNG & Multi-Frame Binary .ICO Exporters
+      // =======================================================================
+      function buildSvgString() {
+        const p = PALETTES[theme];
+        const tileTag = iconStyle === 'tile'
+          ? `\n  <rect x="14" y="14" width="228" height="228" rx="48" fill="${p.tileFill}" stroke="${p.tileStroke}" stroke-width="4" />`
+          : '';
+        return `<svg width="256" height="256" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg">${tileTag}
+  <path d="M128 24 L210 55.6 V123.5 C210 177.3 174.4 214.1 128 230 C81.6 214.1 46 177.3 46 123.5 V55.6 Z" fill="${p.shieldFill}" />
+  <path d="M128 39.2 L194.8 65.2 V122.8 C194.8 168.0 165.3 199.3 128 213.6 C90.7 199.3 61.2 168.0 61.2 122.8 V65.2 Z" stroke="${p.innerStroke}" stroke-width="3.2" />
+  <path d="M128 24 L210 55.6 V123.5 C210 177.3 174.4 214.1 128 230 C81.6 214.1 46 177.3 46 123.5 V55.6 Z" stroke="${p.shieldStroke}" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+  <line x1="100" y1="96" x2="156" y2="156" stroke="${p.xPrimary}" stroke-width="8.4" stroke-linecap="round" />
+  <line x1="156" y1="96" x2="100" y2="156" stroke="${p.xAccent}" stroke-width="8.4" stroke-linecap="round" />
+</svg>`;
+      }
+
+      function buildWordmarkSvgString() {
+        const p = PALETTES[theme];
+        return `<svg width="180" height="52" viewBox="0 0 180 52" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <text x="90" y="38" text-anchor="middle" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="36" font-weight="800" letter-spacing="-0.025em" style="font-kerning:none;font-feature-settings:'kern' 0;">
+    <tspan fill="${p.wordAegis}">Aegis</tspan><tspan dx="0.5" fill="${p.wordX}">X</tspan>
+  </text>
+</svg>`;
+      }
+
+      function buildXamlString() {
+        const p = PALETTES[theme];
+        return `<Viewbox Width="28" Height="28" Stretch="Uniform">
+  <Canvas Width="256" Height="256">
+    <Path Fill="${p.shieldFill}"
+          Stroke="${p.shieldStroke}"
+          StrokeThickness="6.5"
+          StrokeStartLineCap="Round"
+          StrokeEndLineCap="Round"
+          StrokeLineJoin="Round"
+          Data="M128,24 L210,55.6 L210,123.5 C210,177.3 174.4,214.1 128,230 C81.6,214.1 46,177.3 46,123.5 L46,55.6 Z" />
+    <Path Stroke="#5691B69A"
+          StrokeThickness="3.2"
+          Data="M128,39.2 L194.8,65.2 L194.8,122.8 C194.8,168.0 165.3,199.3 128,213.6 C90.7,199.3 61.2,168.0 61.2,122.8 L61.2,65.2 Z" />
+    <Line X1="100" Y1="96" X2="156" Y2="156" Stroke="${p.xPrimary}" StrokeThickness="8.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+    <Line X1="156" Y1="96" X2="100" Y2="156" Stroke="${p.xAccent}" StrokeThickness="8.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+  </Canvas>
+</Viewbox>`;
+      }
+
+      function copyText(content, label) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = content;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          showToast(`Copied ${label} to clipboard`);
+        } catch (err) {
+          showToast(`Could not copy ${label}`);
+        }
+      }
+
+      function renderFramePngBytes(size) {
+        return new Promise((resolve, reject) => {
+          try {
+            const off = document.createElement('canvas');
+            off.width = size;
+            off.height = size;
+            const octx = off.getContext('2d');
+            drawWindowsAppIcon(octx, PALETTES[theme], size);
+            off.toBlob((blob) => {
+              if (!blob) {
+                reject(new Error('PNG blob creation failed'));
+                return;
+              }
+              blob.arrayBuffer().then((buf) => resolve(new Uint8Array(buf))).catch(reject);
+            }, 'image/png');
+          } catch (err) {
+            reject(err);
+          }
+        });
+      }
+
+      function triggerBlobDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      async function downloadPng() {
+        try {
+          const bytes = await renderFramePngBytes(256);
+          triggerBlobDownload(new Blob([bytes], { type: 'image/png' }), 'aegis-logo-256.png');
+          showToast('Downloaded aegis-logo-256.png');
+        } catch (err) {
+          showToast('PNG export failed');
+        }
+      }
+
+      async function downloadIco() {
+        try {
+          const frames = [];
+          for (const size of ICO_FRAMES) {
+            const pngBytes = await renderFramePngBytes(size);
+            frames.push({ size, pngBytes });
+          }
+
+          const count = frames.length;
+          const headerSize = 6 + count * 16;
+          let totalPngBytes = 0;
+          for (const f of frames) totalPngBytes += f.pngBytes.length;
+
+          const buffer = new ArrayBuffer(headerSize + totalPngBytes);
+          const view = new DataView(buffer);
+          const out = new Uint8Array(buffer);
+
+          // ICONDIR header
+          view.setUint16(0, 0, true);     // Reserved
+          view.setUint16(2, 1, true);     // Type 1 = ICO
+          view.setUint16(4, count, true); // Number of images
+
+          let offset = headerSize;
+          for (let i = 0; i < count; i++) {
+            const { size, pngBytes } = frames[i];
+            const entryOffset = 6 + i * 16;
+            view.setUint8(entryOffset + 0, size >= 256 ? 0 : size);
+            view.setUint8(entryOffset + 1, size >= 256 ? 0 : size);
+            view.setUint8(entryOffset + 2, 0); // Color palette count
+            view.setUint8(entryOffset + 3, 0); // Reserved
+            view.setUint16(entryOffset + 4, 1, true);  // Color planes
+            view.setUint16(entryOffset + 6, 32, true); // Bits per pixel
+            view.setUint32(entryOffset + 8, pngBytes.length, true);
+            view.setUint32(entryOffset + 12, offset, true);
+
+            out.set(pngBytes, offset);
+            offset += pngBytes.length;
+          }
+
+          triggerBlobDownload(new Blob([buffer], { type: 'image/x-icon' }), 'aegis-logo.ico');
+          showToast('Downloaded multi-size aegis-logo.ico');
+        } catch (err) {
+          showToast('ICO export failed');
+        }
+      }
+
+      // =======================================================================
+      // Interactive UI Event Bindings
+      // =======================================================================
+      document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          theme = btn.getAttribute('data-theme-choice') || 'dark';
+          rootEl.setAttribute('data-theme', theme);
+          document.querySelectorAll('[data-theme-choice]').forEach((b) => {
+            b.classList.toggle('active', b === btn);
+          });
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll('[data-icon-style]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          iconStyle = btn.getAttribute('data-icon-style') || 'transparent';
+          document.querySelectorAll('[data-icon-style]').forEach((b) => {
+            b.classList.toggle('active', b === btn);
+          });
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll('[data-view-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          showGuides = btn.getAttribute('data-view-mode') === 'blueprint';
+          document.querySelectorAll('[data-view-mode]').forEach((b) => {
+            b.classList.toggle('active', b === btn);
+          });
+          renderAll();
+        });
+      });
+
+      btnTaskbarBg.addEventListener('click', () => {
+        taskbarPreview = taskbarPreview === 'dark' ? 'light' : 'dark';
+        icoStrip.setAttribute('data-taskbar', taskbarPreview);
+        btnTaskbarBg.textContent = taskbarPreview === 'dark' ? 'Taskbar: Dark' : 'Taskbar: Light';
+      });
+
+      btnCopySvg.addEventListener('click', () => copyText(buildSvgString(), 'Icon SVG'));
+      btnCopyWordmarkSvg.addEventListener('click', () => copyText(buildWordmarkSvgString(), 'Wordmark SVG'));
+      btnCopyXaml.addEventListener('click', () => copyText(buildXamlString(), 'WinUI XAML'));
+      btnDownloadPng.addEventListener('click', downloadPng);
+      btnDownloadIco.addEventListener('click', downloadIco);
+
+      window.addEventListener('resize', renderAll);
+
+      // Render immediately on load and re-render once Google Fonts finish loading
+      renderAll();
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => renderWordmark()).catch(() => {});
+      }
+      setTimeout(renderWordmark, 180);
+    })();
+  </script>
+</body>
+</html>

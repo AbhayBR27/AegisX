@@ -4,16 +4,19 @@ using AegisX.Services;
 using AegisX.ViewModels;
 using AegisX.Views;
 using Microsoft.UI;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Windows.System;
 using Windows.UI;
@@ -29,6 +32,8 @@ public sealed partial class MainWindow : Window
     private bool _isFrameLoaded;
     private bool _isAddProjectDialogOpen;
     private bool _pendingOpenAddProjectDialog;
+    private nint _hSmallIcon;
+    private nint _hLargeIcon;
 
     public MainViewModel ViewModel { get; }
 
@@ -43,6 +48,8 @@ public sealed partial class MainWindow : Window
         ContentFrame.Navigated += OnContentFrameNavigated;
         AppWindow.Closing += OnAppWindowClosing;
         Activated += OnWindowActivated;
+        LaunchSplashOverlay.DissolveStarting += OnSplashDissolveStarting;
+        LaunchSplashOverlay.Completed += OnSplashCompleted;
         Closed += (_, _) =>
         {
             RootGrid.RemoveHandler(UIElement.PointerPressedEvent, _globalPointerPressedHandler);
@@ -50,6 +57,10 @@ public sealed partial class MainWindow : Window
             ContentFrame.Navigated -= OnContentFrameNavigated;
             AppWindow.Closing -= OnAppWindowClosing;
             Activated -= OnWindowActivated;
+            LaunchSplashOverlay.DissolveStarting -= OnSplashDissolveStarting;
+            LaunchSplashOverlay.Completed -= OnSplashCompleted;
+            LaunchSplashOverlay.StopAndCleanup(hideOverlay: true);
+            ReleaseWindowIconHandles();
         };
 
         RootGrid.RequestedTheme = ViewModel.AppTheme;
@@ -58,6 +69,10 @@ public sealed partial class MainWindow : Window
             ConfigureWindowIcon();
             ConfigureCustomTitleBar();
             UpdateNavHighlight(ViewModel.ActiveSection);
+            if (LaunchSplashOverlay.Visibility == Visibility.Visible)
+            {
+                LaunchSplashOverlay.ApplyTheme(RootGrid.ActualTheme);
+            }
             App.RefreshTrayMenuTheme();
         };
 
@@ -137,10 +152,60 @@ public sealed partial class MainWindow : Window
         ViewModel.AppTheme = theme;
         App.SaveThemePreference(theme);
         RootGrid.RequestedTheme = theme;
+        if (LaunchSplashOverlay.Visibility == Visibility.Visible)
+        {
+            LaunchSplashOverlay.ApplyTheme(theme);
+        }
         App.RefreshTrayMenuTheme();
         ConfigureWindowIcon();
         ConfigureCustomTitleBar();
         UpdateNavHighlight(ViewModel.ActiveSection);
+    }
+
+    public void PlayLaunchIntro(bool isFreshLaunch)
+    {
+        try
+        {
+            var shellVisual = ElementCompositionPreview.GetElementVisual(AppShellHost);
+            shellVisual.StopAnimation("Opacity");
+            shellVisual.Opacity = 0f;
+
+            ElementTheme effectiveTheme = RootGrid.RequestedTheme == ElementTheme.Default
+                ? RootGrid.ActualTheme
+                : RootGrid.RequestedTheme;
+            LaunchSplashOverlay.Start(isFreshLaunch, effectiveTheme);
+        }
+        catch (Exception ex)
+        {
+            AegisClientLogger.Warn("MainWindow", "Failed starting launch splash overlay; revealing shell immediately.", ex);
+            ElementCompositionPreview.GetElementVisual(AppShellHost).Opacity = 1f;
+            LaunchSplashOverlay.StopAndCleanup(hideOverlay: true);
+        }
+    }
+
+    private void OnSplashDissolveStarting(object? sender, EventArgs e)
+    {
+        var shellVisual = ElementCompositionPreview.GetElementVisual(AppShellHost);
+        var compositor = shellVisual.Compositor;
+        var easing = compositor.CreateCubicBezierEasingFunction(
+            new Vector2(0.16f, 1.0f),
+            new Vector2(0.30f, 1.0f));
+
+        var fadeIn = compositor.CreateScalarKeyFrameAnimation();
+        fadeIn.InsertKeyFrame(0f, 0f);
+        fadeIn.InsertKeyFrame(1f, 1f, easing);
+        fadeIn.Duration = TimeSpan.FromMilliseconds(680);
+        shellVisual.StartAnimation("Opacity", fadeIn);
+
+        if (ContentFrame.Content is DashboardPage dashboardPage)
+        {
+            dashboardPage.PlayEntranceReveal();
+        }
+    }
+
+    private void OnSplashCompleted(object? sender, EventArgs e)
+    {
+        ElementCompositionPreview.GetElementVisual(AppShellHost).Opacity = 1f;
     }
 
     public void BringToForeground()
@@ -171,6 +236,8 @@ public sealed partial class MainWindow : Window
         if (!App.IsShuttingDown)
         {
             args.Cancel = true;
+            LaunchSplashOverlay.StopAndCleanup(hideOverlay: true);
+            ElementCompositionPreview.GetElementVisual(AppShellHost).Opacity = 1f;
             sender.Hide();
         }
     }
@@ -323,13 +390,54 @@ public sealed partial class MainWindow : Window
         try
         {
             var iconPath = Path.Combine(AppContext.BaseDirectory, "aegis-logo.ico");
-            if (File.Exists(iconPath))
+            if (!File.Exists(iconPath))
             {
-                AppWindow.SetIcon(iconPath);
+                return;
+            }
+
+            AppWindow.SetIcon(iconPath);
+
+            var hwnd = WindowNative.GetWindowHandle(this);
+            if (hwnd == nint.Zero)
+            {
+                return;
+            }
+
+            ReleaseWindowIconHandles();
+
+            int cxSm = Math.Max(16, GetSystemMetrics(49 /* SM_CXSMICON */));
+            int cxLg = Math.Max(32, GetSystemMetrics(11 /* SM_CXICON */));
+
+            _hSmallIcon = LoadImageW(nint.Zero, iconPath, 1 /* IMAGE_ICON */, cxSm, cxSm, 0x0010 /* LR_LOADFROMFILE */);
+            _hLargeIcon = LoadImageW(nint.Zero, iconPath, 1 /* IMAGE_ICON */, cxLg, cxLg, 0x0010 /* LR_LOADFROMFILE */);
+
+            if (_hSmallIcon != nint.Zero)
+            {
+                _ = SendMessageW(hwnd, 0x0080 /* WM_SETICON */, 0 /* ICON_SMALL */, _hSmallIcon);
+            }
+
+            if (_hLargeIcon != nint.Zero)
+            {
+                _ = SendMessageW(hwnd, 0x0080 /* WM_SETICON */, 1 /* ICON_BIG */, _hLargeIcon);
             }
         }
         catch
         {
+        }
+    }
+
+    private void ReleaseWindowIconHandles()
+    {
+        if (_hSmallIcon != nint.Zero)
+        {
+            _ = DestroyIcon(_hSmallIcon);
+            _hSmallIcon = nint.Zero;
+        }
+
+        if (_hLargeIcon != nint.Zero)
+        {
+            _ = DestroyIcon(_hLargeIcon);
+            _hLargeIcon = nint.Zero;
         }
     }
 
@@ -432,4 +540,17 @@ public sealed partial class MainWindow : Window
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetForegroundWindow(nint hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint LoadImageW(nint hInst, string name, uint type, int cx, int cy, uint fuLoad);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint SendMessageW(nint hWnd, uint msg, nuint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int nIndex);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyIcon(nint hIcon);
 }

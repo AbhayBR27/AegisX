@@ -22,6 +22,7 @@
 
         <!--  Page Header Row with Compact Status Pill  -->
         <Grid
+            x:Name="DashboardHeaderRow"
             Grid.Row="0"
             Padding="0,0,0,14"
             BorderBrush="{ThemeResource OutlineBrush}"
@@ -65,7 +66,7 @@
         </Grid>
 
         <!--  3-Column Minimal 2-Line KPI Grid  -->
-        <Grid Grid.Row="1" ColumnSpacing="16">
+        <Grid x:Name="DashboardKpiRow" Grid.Row="1" ColumnSpacing="16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
@@ -159,6 +160,7 @@
 
             <!--  Workspaces  -->
             <Border
+                x:Name="WorkspacesCard"
                 Grid.Column="0"
                 VerticalAlignment="Stretch"
                 Background="{ThemeResource AegisSurfaceBrush}"
@@ -338,6 +340,7 @@
 
             <!--  Recent Activity  -->
             <Border
+                x:Name="RecentActivityCard"
                 Grid.Column="1"
                 VerticalAlignment="Stretch"
                 Background="{ThemeResource AegisSurfaceBrush}"
