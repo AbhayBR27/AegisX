@@ -137,6 +137,16 @@ pipeline {
             steps {
                 powershell '''
                     $ErrorActionPreference = 'Stop'
+                    if (-not (Get-Command dotnet-sonarscanner -ErrorAction SilentlyContinue)) {
+                        $toolDir = Join-Path (Join-Path $env:USERPROFILE ".dotnet") "tools"
+                        if (-not (Test-Path (Join-Path $toolDir "dotnet-sonarscanner.exe"))) {
+                            Write-Host "Installing dotnet-sonarscanner into $toolDir..."
+                            & dotnet tool install --tool-path $toolDir dotnet-sonarscanner
+                            if ($LASTEXITCODE -ne 0) { throw "Failed to install dotnet-sonarscanner." }
+                        }
+                        $env:PATH = "$toolDir;$env:PATH"
+                    }
+
                     $covFiles = Get-ChildItem -Path "TestResults" -Recurse -Filter "coverage.opencover.xml" -ErrorAction SilentlyContinue
                     $covArg = ""
                     if ($covFiles) {
