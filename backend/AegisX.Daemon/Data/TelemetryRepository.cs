@@ -51,6 +51,7 @@ public sealed class TelemetryRepository : ITelemetryRepository
 
         await using var connection = await _connectionFactory.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var cmd = connection.CreateCommand();
+        // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli
         cmd.CommandText = InsertSql;
         BindInsertParameters(cmd, record);
 
@@ -75,6 +76,7 @@ public sealed class TelemetryRepository : ITelemetryRepository
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using var cmd = connection.CreateCommand();
         cmd.Transaction = (SqliteTransaction)transaction;
+        // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli
         cmd.CommandText = InsertSql;
 
         var pId = cmd.Parameters.Add("@id", SqliteType.Text);

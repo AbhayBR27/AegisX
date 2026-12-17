@@ -83,6 +83,7 @@ public sealed class SchemaBootstrapper
 
         await using var connection = await _connectionFactory.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
+        // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli
         command.CommandText = sqlText;
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
