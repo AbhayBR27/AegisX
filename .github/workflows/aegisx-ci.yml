@@ -75,7 +75,7 @@ jobs:
           dotnet test backend/AegisX.Backend.sln
           -c Release --no-build --disable-build-servers
           --collect:"XPlat Code Coverage"
-          --logger "trx;LogFileName=results.trx"
+          --logger "trx"
           --results-directory TestResults
           -- RunConfiguration.ReporterSwitch=allure
           DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover

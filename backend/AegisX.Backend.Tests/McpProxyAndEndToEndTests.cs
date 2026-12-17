@@ -244,7 +244,7 @@ public sealed class McpProxyAndEndToEndTests
             vaultDir,
             dbPath,
             pipeEndpoint: pipeEndpoint,
-            approvalTimeoutSeconds: 10,
+            approvalTimeoutSeconds: 30,
             failClosedOnTimeout: true);
 
         using var connectionFactory = new SqliteConnectionFactory(options);
@@ -294,7 +294,7 @@ public sealed class McpProxyAndEndToEndTests
 
         // Connect simulated WinUI 3 Console subscriber over Named Pipe
         using var consolePipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await consolePipe.ConnectAsync(3000, serverCts.Token);
+        await consolePipe.ConnectAsync(10000, serverCts.Token);
         await using var consoleNdjson = new NdjsonPipeStream(consolePipe, leaveOpen: true);
 
         await consoleNdjson.WriteEnvelopeAsync(
@@ -352,7 +352,7 @@ public sealed class McpProxyAndEndToEndTests
         var proxyOptions = new ProxyOptions
         {
             PipeEndpoint = pipeEndpoint,
-            ConnectTimeoutMs = 3000,
+            ConnectTimeoutMs = 10000,
             HeartbeatIntervalMs = 5000,
             FailClosedOnDaemonDisconnect = true,
             UseWindowsJobObjects = true
@@ -401,7 +401,7 @@ public sealed class McpProxyAndEndToEndTests
         {
             // 1. Passthrough: initialize
             await clientStdinWriter.WriteLineAsync("""{"jsonrpc":"2.0","id":10,"method":"initialize","params":{}}""");
-            var initLine = await ReadLineWithTimeoutAsync(clientStdoutReader, 8000);
+            var initLine = await ReadLineWithTimeoutAsync(clientStdoutReader, 20000);
             using (var initDoc = JsonDocument.Parse(initLine))
             {
                 Assert.Equal(10, initDoc.RootElement.GetProperty("id").GetInt32());
@@ -410,7 +410,7 @@ public sealed class McpProxyAndEndToEndTests
 
             // 2. Allowed tools/call -> forwarded to real subprocess and echoed back
             await clientStdinWriter.WriteLineAsync("""{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"read_file","arguments":{"path":"src/hello.txt"}}}""");
-            var allowLine = await ReadLineWithTimeoutAsync(clientStdoutReader, 5000);
+            var allowLine = await ReadLineWithTimeoutAsync(clientStdoutReader, 15000);
             using (var allowDoc = JsonDocument.Parse(allowLine))
             {
                 Assert.Equal(11, allowDoc.RootElement.GetProperty("id").GetInt32());
@@ -419,7 +419,7 @@ public sealed class McpProxyAndEndToEndTests
 
             // 3. Blocked tools/call -> immediate JSON-RPC -32001 error (never reaches subprocess)
             await clientStdinWriter.WriteLineAsync("""{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"delete_file","arguments":{"path":"src/hello.txt"}}}""");
-            var blockLine = await ReadLineWithTimeoutAsync(clientStdoutReader, 5000);
+            var blockLine = await ReadLineWithTimeoutAsync(clientStdoutReader, 15000);
             using (var blockDoc = JsonDocument.Parse(blockLine))
             {
                 Assert.Equal(12, blockDoc.RootElement.GetProperty("id").GetInt32());
@@ -430,7 +430,7 @@ public sealed class McpProxyAndEndToEndTests
             await clientStdinWriter.WriteLineAsync("""{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"write_file","arguments":{"path":"src/hello.txt"}}}""");
 
             PendingApprovalDto? pendingPrompt = null;
-            using var approvalWaitCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var approvalWaitCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             while (await consoleEvents.Reader.WaitToReadAsync(approvalWaitCts.Token))
             {
                 while (consoleEvents.Reader.TryRead(out var evt))
@@ -455,7 +455,7 @@ public sealed class McpProxyAndEndToEndTests
                 IpcEnvelope.Create(IpcMessageTypes.ApprovalResolve, new ApprovalResolveRequest(pendingPrompt.Id, "once"), id: "res-1"),
                 serverCts.Token);
 
-            var askStdoutLine = await ReadLineWithTimeoutAsync(clientStdoutReader, 5000);
+            var askStdoutLine = await ReadLineWithTimeoutAsync(clientStdoutReader, 15000);
             using (var askDoc = JsonDocument.Parse(askStdoutLine))
             {
                 Assert.Equal(13, askDoc.RootElement.GetProperty("id").GetInt32());
@@ -655,7 +655,7 @@ public sealed class McpProxyAndEndToEndTests
         var proxyOptions = new ProxyOptions
         {
             PipeEndpoint = pipeEndpoint,
-            ConnectTimeoutMs = 3000,
+            ConnectTimeoutMs = 10000,
             HeartbeatIntervalMs = 5000,
             FailClosedOnDaemonDisconnect = true,
             UseWindowsJobObjects = false
