@@ -211,7 +211,7 @@ pipeline {
             steps {
                 powershell '''
                     $ErrorActionPreference = 'Stop'
-                    docker build -t "$env:DOCKER_IMAGE:$env:IMAGE_TAG" -t "$env:DOCKER_IMAGE:latest" .
+                    docker build -t "${env:DOCKER_IMAGE}:${env:IMAGE_TAG}" -t "${env:DOCKER_IMAGE}:latest" .
                     if ($LASTEXITCODE -ne 0) { throw "docker build failed." }
                 '''
             }
@@ -221,7 +221,7 @@ pipeline {
             steps {
                 powershell '''
                     $ErrorActionPreference = 'Stop'
-                    $img = "$env:DOCKER_IMAGE:$env:IMAGE_TAG"
+                    $img = "${env:DOCKER_IMAGE}:${env:IMAGE_TAG}"
 
                     docker run --rm $img
                     if ($LASTEXITCODE -ne 0) { throw "Container smoke test failed." }
@@ -244,7 +244,7 @@ pipeline {
             steps {
                 powershell '''
                     $ErrorActionPreference = 'Stop'
-                    $img = "$env:DOCKER_IMAGE:$env:IMAGE_TAG"
+                    $img = "${env:DOCKER_IMAGE}:${env:IMAGE_TAG}"
                     cmd /c "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --ignore-unfixed --severity HIGH,CRITICAL --format json --exit-code 0 $img > reports\\trivy-image.json"
 
                     docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --ignore-unfixed --severity CRITICAL --exit-code 1 $img
@@ -260,10 +260,10 @@ pipeline {
                     $env:DOCKERHUB_PSW | docker login -u "$env:DOCKERHUB_USR" --password-stdin
                     if ($LASTEXITCODE -ne 0) { throw "Docker Hub login failed." }
 
-                    docker push "$env:DOCKER_IMAGE:$env:IMAGE_TAG"
+                    docker push "${env:DOCKER_IMAGE}:${env:IMAGE_TAG}"
                     if ($LASTEXITCODE -ne 0) { throw "Failed to push tag $env:IMAGE_TAG" }
 
-                    docker push "$env:DOCKER_IMAGE:latest"
+                    docker push "${env:DOCKER_IMAGE}:latest"
                     if ($LASTEXITCODE -ne 0) { throw "Failed to push latest tag" }
                 '''
             }
@@ -273,7 +273,7 @@ pipeline {
             steps {
                 powershell '''
                     $ErrorActionPreference = 'Stop'
-                    $img = "$env:DOCKER_IMAGE:$env:IMAGE_TAG"
+                    $img = "${env:DOCKER_IMAGE}:${env:IMAGE_TAG}"
 
                     Write-Host "--- [1/3] Docker Scout (Live Docker Hub Analysis) ---"
                     docker scout quickview $img
@@ -304,7 +304,7 @@ pipeline {
                     $ErrorActionPreference = 'Stop'
                     & ./scripts/generate-report.ps1 `
                         -BuildNumber $env:BUILD_NUMBER `
-                        -ImageTag "$env:DOCKER_IMAGE:$env:IMAGE_TAG" `
+                        -ImageTag "${env:DOCKER_IMAGE}:${env:IMAGE_TAG}" `
                         -Branch $env:GIT_BRANCH `
                         -AllureRoot "TestResults" `
                         -OutputPath "reports/aegisx-project-report.html"
