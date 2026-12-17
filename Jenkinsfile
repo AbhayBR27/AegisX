@@ -287,7 +287,6 @@ pipeline {
                 '''
             }
         }
-    }
 
     stage('11. Generate Unified Report') {
             steps {
