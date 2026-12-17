@@ -174,7 +174,7 @@ pipeline {
                             Write-Host "NOTE: Token lacks Browse permission for /api/measures/component; saving Quality Gate only."
                         }
                         $sonarJson = @{ qualityGate = $qg; measures = $ms } | ConvertTo-Json -Depth 10
-                        $sonarOut  = Join-Path (Get-Location).Path "reports\sonar-summary.json"
+                        $sonarOut  = Join-Path (Get-Location).Path "reports\\sonar-summary.json"
                         [System.IO.File]::WriteAllText($sonarOut, $sonarJson, (New-Object System.Text.UTF8Encoding($false)))
                     } catch {
                         Write-Host "NOTE: Could not save reports/sonar-summary.json ($($_.Exception.Message))"
@@ -191,7 +191,7 @@ pipeline {
                     Get-Content "reports/nuget-audit.txt"
 
                     $ws = (Get-Location).Path
-                    cmd /c "docker run --rm -v `"$ws`:/scan:ro`" aquasec/trivy:latest fs --scanners vuln,misconfig,secret --ignore-unfixed --severity HIGH,CRITICAL --format json --exit-code 0 /scan > reports\trivy-fs.json"
+                    cmd /c "docker run --rm -v `"$ws`:/scan:ro`" aquasec/trivy:latest fs --scanners vuln,misconfig,secret --ignore-unfixed --severity HIGH,CRITICAL --format json --exit-code 0 /scan > reports\\trivy-fs.json"
                     if ($LASTEXITCODE -ne 0) { throw "Trivy filesystem scan failed to run." }
                 '''
             }
@@ -222,7 +222,7 @@ pipeline {
                         throw "Container must run as non-root user, got: '$user'"
                     }
 
-                    $leaks = docker run --rm --entrypoint sh $img -c "find /app \( -name '*.pdb' -o -name '*.db' -o -name '*.dpapi' -o -name '*.aegisx' \)"
+                    $leaks = docker run --rm --entrypoint sh $img -c "find /app \\( -name '*.pdb' -o -name '*.db' -o -name '*.dpapi' -o -name '*.aegisx' \\)"
                     if ($leaks) { throw "Sensitive or debug files leaked into image: $leaks" }
 
                     Write-Host "Container smoke test, non-root check, and leak check PASSED."
@@ -235,7 +235,7 @@ pipeline {
                 powershell '''
                     $ErrorActionPreference = 'Stop'
                     $img = "$env:DOCKER_IMAGE:$env:IMAGE_TAG"
-                    cmd /c "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --ignore-unfixed --severity HIGH,CRITICAL --format json --exit-code 0 $img > reports\trivy-image.json"
+                    cmd /c "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --ignore-unfixed --severity HIGH,CRITICAL --format json --exit-code 0 $img > reports\\trivy-image.json"
 
                     docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --ignore-unfixed --severity CRITICAL --exit-code 1 $img
                     if ($LASTEXITCODE -ne 0) { throw "Blocked push: fixable CRITICAL vulnerability found in $img" }
@@ -270,10 +270,10 @@ pipeline {
                     docker scout cves --only-fixed --only-severity critical,high --format sarif --output "reports/docker-scout.sarif" $img
 
                     Write-Host "--- [2/3] Syft CycloneDX SBOM & Grype Cross-Check ---"
-                    cmd /c "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/syft:latest $img -o cyclonedx-json > reports\sbom.cdx.json"
+                    cmd /c "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/syft:latest $img -o cyclonedx-json > reports\\sbom.cdx.json"
                     if ($LASTEXITCODE -ne 0) { throw "Syft SBOM generation failed." }
 
-                    cmd /c "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/grype:latest $img --only-fixed -o json > reports\grype.json"
+                    cmd /c "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/grype:latest $img --only-fixed -o json > reports\\grype.json"
                     if ($LASTEXITCODE -ne 0) { throw "Grype scan failed." }
 
                     Write-Host "--- [3/3] Dive Layer Efficiency Audit ---"
