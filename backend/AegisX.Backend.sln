@@ -17,6 +17,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AegisX.HookBridge", "AegisX
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AegisX.LaunchShim", "AegisX.LaunchShim\AegisX.LaunchShim.csproj", "{313709AF-6D16-46E0-A88F-74665F884567}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AegisX.Core.Tests", "AegisX.Core.Tests\AegisX.Core.Tests.csproj", "{E60F565C-EAC4-40FA-9880-25336734B8E0}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -141,6 +143,22 @@ Global
 		{313709AF-6D16-46E0-A88F-74665F884567}.Release|x64.Build.0 = Release|x64
 		{313709AF-6D16-46E0-A88F-74665F884567}.Release|x86.ActiveCfg = Release|Any CPU
 		{313709AF-6D16-46E0-A88F-74665F884567}.Release|x86.Build.0 = Release|Any CPU
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Debug|ARM64.ActiveCfg = Debug|ARM64
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Debug|ARM64.Build.0 = Debug|ARM64
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Debug|x64.ActiveCfg = Debug|x64
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Debug|x64.Build.0 = Debug|x64
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Debug|x86.Build.0 = Debug|Any CPU
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Release|ARM64.ActiveCfg = Release|ARM64
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Release|ARM64.Build.0 = Release|ARM64
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Release|x64.ActiveCfg = Release|x64
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Release|x64.Build.0 = Release|x64
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Release|x86.ActiveCfg = Release|Any CPU
+		{E60F565C-EAC4-40FA-9880-25336734B8E0}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
