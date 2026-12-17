@@ -1,0 +1,106 @@
+name: AegisX CI (Triggered by Jenkins)
+
+on:
+  workflow_dispatch:
+    inputs:
+      triggered_by:
+        description: "Trigger source"
+        required: false
+        default: "jenkins"
+      jenkins_build:
+        description: "Jenkins build number"
+        required: false
+        default: "manual"
+
+permissions:
+  contents: read
+
+jobs:
+  security-and-lint:
+    name: Secrets, SAST & Dockerfile Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret scan (Gitleaks)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/repo:ro" \
+            zricethezav/gitleaks:latest detect \
+            --source /repo --redact --no-banner --exit-code 1
+
+      - name: Dockerfile lint (Hadolint)
+        run: |
+          if [ -f Dockerfile ]; then
+            docker run --rm -i hadolint/hadolint:latest-debian \
+              hadolint --failure-threshold error - < Dockerfile
+          else
+            echo "Dockerfile not present yet; skipping."
+          fi
+
+      - name: SAST scan (Semgrep CE)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/src:ro" \
+            semgrep/semgrep:latest semgrep scan \
+            --config p/csharp --config p/secrets \
+            --severity ERROR \
+            --exclude "*Tests*" --exclude "graphify-out" \
+            --error /src
+
+  windows-build-and-test:
+    name: Windows Build, Roslyn & xUnit
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restore backend solution
+        run: dotnet restore backend/AegisX.Backend.sln
+
+      - name: Build with Roslyn Analyzers
+        run: >
+          dotnet build backend/AegisX.Backend.sln
+          -c Release --no-restore --disable-build-servers
+          -p:EnableNETAnalyzers=true -p:AnalysisLevel=latest
+
+      - name: Run xUnit tests with OpenCover coverage & Allure results
+        run: >
+          dotnet test backend/AegisX.Backend.sln
+          -c Release --no-build --disable-build-servers
+          --collect:"XPlat Code Coverage"
+          --logger "trx;LogFileName=results.trx"
+          --results-directory TestResults
+          -- RunConfiguration.ReporterSwitch=allure
+          DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+
+      - name: Collect Allure result files into TestResults
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "TestResults/allure-results" | Out-Null
+          Get-ChildItem -Path backend -Recurse -Directory -Filter "allure-results" | ForEach-Object {
+            Copy-Item -Path "$($_.FullName)\*" -Destination "TestResults/allure-results/" -Force
+          }
+          $n = (Get-ChildItem "TestResults/allure-results" -Filter "*-result.json").Count
+          Write-Host "Collected $n Allure result files."
+          if ($n -eq 0) { throw "No Allure *-result.json files found." }
+
+      - name: Record NuGet vulnerability report
+        shell: pwsh
+        run: |
+          dotnet list backend/AegisX.Backend.sln package --vulnerable --include-transitive | Out-File -FilePath TestResults/nuget-vulnerabilities.txt -Encoding utf8
+          Get-Content TestResults/nuget-vulnerabilities.txt
+
+      - name: Upload test & coverage artifacts for Jenkins
+        uses: actions/upload-artifact@v4
+        with:
+          name: aegisx-test-reports
+          path: TestResults/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,49 @@
+# Build artifacts
+**/bin/
+**/obj/
+publish/
+AppPackages/
+BundleArtifacts/
+packages/
+*.msix
+*.appx
+
+# VCS, IDE & tooling metadata
+.git/
+.vs/
+.agents/
+graphify-out/
+_recovered/
+
+# Test & static analysis outputs
+TestResults/
+.sonarqube/
+*.trx
+*.coverage
+coverage.cobertura.xml
+coverage.opencover.xml
+
+# Local runtime state, secrets & logs
+.env
+.env.*
+*.db
+*.db-*
+*.sqlite*
+*.dpapi
+*.aegisx
+*.log
+*.user
+*.suo
+*.tmp
+*.bak
+
+#Extra files:
+aegisx_center_logo_definition.html
+aegisx_compact_system_tray_menu_architecture.md 
+aegisx_launch_intro_animation_specification.md 
+aegisx_projects_rules_redesign_architecture.md 
+AGENTS.md
+AUDIT_REPORT.md 
+INSTALL.md
+PROJECT_STRUCTURE.md
+docker-compose-ci.yml

@@ -20,6 +20,8 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Allure.Xunit" />
   </ItemGroup>
 
   <Target Name="ExcludeMcpProxyAppSettings" AfterTargets="GetCopyToOutputDirectoryItems">
