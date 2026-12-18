@@ -439,17 +439,17 @@ pipeline {
                             $msg.To.Add($to)
                             $msg.Subject = "AegisX CI/CD Report - Build #$($env:BUILD_NUMBER) ($branchName)"
                             $msg.IsBodyHtml = $true
-                            $msg.Body = @"
-                            <div style="font-family:Segoe UI,Arial,sans-serif;color:#1f2937;line-height:1.5;">
-                            <h2 style="margin:0 0 8px 0;">AegisX CI/CD Verification &amp; Security Report</h2>
-                            <p style="margin:0 0 12px 0;">Build <strong>#$($env:BUILD_NUMBER)</strong> completed. The full PDF report is attached.</p>
-                            <table style="border-collapse:collapse;font-size:14px;">
-                            <tr><td style="padding:4px 12px 4px 0;color:#6b7280;">Branch</td><td><strong>$branchName</strong></td></tr>
-                            <tr><td style="padding:4px 12px 4px 0;color:#6b7280;">Docker Image</td><td><code>$imageRef</code></td></tr>
-                            <tr><td style="padding:4px 12px 4px 0;color:#6b7280;">Jenkins Build</td><td><a href="$($env:BUILD_URL)">$($env:BUILD_URL)</a></td></tr>
-                            </table>
-                            </div>
-                            "@
+                            $msg.Body = (
+                                "<div style='font-family:Segoe UI,Arial,sans-serif;color:#1f2937;line-height:1.5;'>" +
+                                "<h2 style='margin:0 0 8px 0;'>AegisX CI/CD Verification &amp; Security Report</h2>" +
+                                "<p style='margin:0 0 12px 0;'>Build <strong>#$($env:BUILD_NUMBER)</strong> completed. The full PDF report is attached.</p>" +
+                                "<table style='border-collapse:collapse;font-size:14px;'>" +
+                                "<tr><td style='padding:4px 12px 4px 0;color:#6b7280;'>Branch</td><td><strong>$branchName</strong></td></tr>" +
+                                "<tr><td style='padding:4px 12px 4px 0;color:#6b7280;'>Docker Image</td><td><code>$imageRef</code></td></tr>" +
+                                "<tr><td style='padding:4px 12px 4px 0;color:#6b7280;'>Jenkins Build</td><td><a href='$($env:BUILD_URL)'>$($env:BUILD_URL)</a></td></tr>" +
+                                "</table></div>"
+                            )
+                        
                             $msg.Attachments.Add($attachment)
 
                             $smtp.EnableSsl = $true
