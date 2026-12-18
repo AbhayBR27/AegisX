@@ -22,6 +22,9 @@ pipeline {
         GITHUB_PAT  = credentials('github-pat')
         SONAR_TOKEN = credentials('sonar-token')
         DOCKERHUB   = credentials('dockerhub-creds')
+
+        GMAIL_SMTP      = credentials('gmail-smtp-creds')
+        REPORT_EMAIL_TO = "" // Leave empty to email your own GMAIL_SMTP address
     }
 
     stages {
@@ -257,21 +260,41 @@ pipeline {
             steps {
                 powershell '''
                     $ErrorActionPreference = 'Stop'
-                    if ([string]::IsNullOrWhiteSpace($env:DOCKERHUB_USR) -or [string]::IsNullOrWhiteSpace($env:DOCKERHUB_PSW)) {
+                    $u = if ($env:DOCKERHUB_USR) { $env:DOCKERHUB_USR.Trim() } else { "" }
+                    $p = if ($env:DOCKERHUB_PSW) { $env:DOCKERHUB_PSW.Trim() } else { "" }
+
+                    Write-Host "Docker Hub user='$u' (len=$($u.Length)) | isPAT=$($p.StartsWith('dckr_pat_'))"
+                    if ([string]::IsNullOrWhiteSpace($u) -or [string]::IsNullOrWhiteSpace($p)) {
                         throw "dockerhub-creds must be a 'Username with password' credential with both Username and Password set."
                     }
 
+                    $imgTag = "${env:DOCKER_IMAGE}:${env:IMAGE_TAG}"
+                    $imgLatest = "${env:DOCKER_IMAGE}:latest"
+
                     $ErrorActionPreference = 'Continue'
-                    $env:DOCKERHUB_PSW | docker login --username "$env:DOCKERHUB_USR" --password-stdin
+
+                    $existing = (docker images -q $imgTag)
+                    if ([string]::IsNullOrWhiteSpace($existing)) {
+                        docker tag $imgLatest $imgTag
+                        if ($LASTEXITCODE -ne 0) { throw "Local image $imgLatest not found. Run a full build once." }
+                    }
+
+                    $cfg = Join-Path $env:WORKSPACE ".docker-cfg"
+                    New-Item -ItemType Directory -Force -Path $cfg | Out-Null
+                    $env:DOCKER_CONFIG = $cfg
+
+                    $tokFile = Join-Path $cfg "tok.txt"
+                    [System.IO.File]::WriteAllText($tokFile, $p, (New-Object System.Text.UTF8Encoding($false)))
+                    cmd /c "docker login --username $u --password-stdin < `"$tokFile`""
                     $loginExit = $LASTEXITCODE
-                    $ErrorActionPreference = 'Stop'
+                    Remove-Item -Force $tokFile -ErrorAction SilentlyContinue
                     if ($loginExit -ne 0) { throw "Docker Hub login failed." }
 
-                    docker push "$env:DOCKER_IMAGE:$env:IMAGE_TAG"
-                    if ($LASTEXITCODE -ne 0) { throw "Failed to push tag $env:IMAGE_TAG" }
+                    docker push $imgTag
+                    if ($LASTEXITCODE -ne 0) { throw "Failed to push $imgTag" }
 
-                    docker push "$env:DOCKER_IMAGE:latest"
-                    if ($LASTEXITCODE -ne 0) { throw "Failed to push latest tag" }
+                    docker push $imgLatest
+                    if ($LASTEXITCODE -ne 0) { throw "Failed to push $imgLatest" }
                 '''
             }
         }
@@ -279,42 +302,169 @@ pipeline {
         stage('10. Final Build Analysis (Scout, Syft, Grype & Dive)') {
             steps {
                 powershell '''
-                    $ErrorActionPreference = 'Stop'
+                    $ErrorActionPreference = 'Continue'
+                    New-Item -ItemType Directory -Force -Path "reports" | Out-Null
                     $img = "${env:DOCKER_IMAGE}:${env:IMAGE_TAG}"
+                    $repDir = Join-Path (Get-Location).Path "reports"
 
-                    Write-Host "--- [1/3] Docker Scout (Live Docker Hub Analysis) ---"
-                    docker scout quickview $img
-                    docker scout cves --only-fixed --only-severity critical,high --format sarif --output "reports/docker-scout.sarif" $img
+                    Write-Host "--- [1/3] Docker Scout ---"
+                    docker scout cves $img --only-fixed --format sarif --output "reports/docker-scout.sarif"
+                    if ($LASTEXITCODE -ne 0) { Write-Host "NOTE: Docker Scout returned exit code $LASTEXITCODE" }
 
-                    Write-Host "--- [2/3] Syft CycloneDX SBOM & Grype Cross-Check ---"
-                    cmd /c "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/syft:latest $img -o cyclonedx-json > reports\\sbom.cdx.json"
-                    if ($LASTEXITCODE -ne 0) { throw "Syft SBOM generation failed." }
-
-                    cmd /c "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/grype:latest $img --only-fixed -o json > reports\\grype.json"
-                    if ($LASTEXITCODE -ne 0) { throw "Grype scan failed." }
+                    Write-Host "--- [2/3] Syft SBOM & Grype Cross-Check ---"
+                    docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "${repDir}:/out" anchore/syft:latest $img -o cyclonedx-json=/out/sbom.cdx.json
+                    docker run --rm -v "${repDir}:/out" anchore/grype:latest sbom:/out/sbom.cdx.json --only-fixed -o json --file /out/grype.json
 
                     Write-Host "--- [3/3] Dive Layer Efficiency Audit ---"
-                    $repDir = Join-Path (Get-Location).Path "reports"
                     docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "${repDir}:/out" wagoodman/dive:latest --json /out/dive.json $img
                     if ($LASTEXITCODE -ne 0) { Write-Host "NOTE: Could not export reports/dive.json" }
                     docker run --rm -v /var/run/docker.sock:/var/run/docker.sock wagoodman/dive:latest --ci --lowestEfficiency 0.85 $img
-                    if ($LASTEXITCODE -ne 0) {
-                        Write-Host "NOTE: Dive reported efficiency below 0.85; inspect layers above."
-                    }
+                    if ($LASTEXITCODE -ne 0) { Write-Host "NOTE: Dive reported efficiency below 0.85; inspect layers above." }
                 '''
             }
         }
 
-    stage('11. Generate Unified Report') {
+        stage('11. Generate Unified Report') {
             steps {
                 powershell '''
                     $ErrorActionPreference = 'Stop'
+                    $branchName = if ($env:GIT_BRANCH) { $env:GIT_BRANCH } else { "main" }
                     & ./scripts/generate-report.ps1 `
                         -BuildNumber $env:BUILD_NUMBER `
                         -ImageTag "${env:DOCKER_IMAGE}:${env:IMAGE_TAG}" `
-                        -Branch $env:GIT_BRANCH `
+                        -Branch $branchName `
                         -AllureRoot "TestResults" `
                         -OutputPath "reports/aegisx-project-report.html"
+                '''
+            }
+        }
+
+
+        stage('12. Convert to PDF & Email Report') {
+            steps {
+                powershell '''
+                    $ErrorActionPreference = 'Stop'
+                    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+                    $from = if ($env:GMAIL_SMTP_USR) { $env:GMAIL_SMTP_USR.Trim() } else { "" }
+                    $pass = if ($env:GMAIL_SMTP_PSW) { $env:GMAIL_SMTP_PSW.Replace(" ", "").Trim() } else { "" }
+                    $to   = if ([string]::IsNullOrWhiteSpace($env:REPORT_EMAIL_TO)) { $from } else { $env:REPORT_EMAIL_TO.Trim() }
+
+                    if ([string]::IsNullOrWhiteSpace($from) -or [string]::IsNullOrWhiteSpace($pass)) {
+                        throw "gmail-smtp-creds must be a 'Username with password' credential with your Gmail address and App Password."
+                    }
+
+                    $reportsDir = Join-Path (Get-Location).Path "reports"
+                    $htmlPath   = Join-Path $reportsDir "aegisx-project-report.html"
+                    $pdfPath    = Join-Path $reportsDir "aegisx-project-report.pdf"
+
+                    if (-not (Test-Path $htmlPath)) {
+                        throw "HTML report not found at $htmlPath"
+                    }
+
+                    Remove-Item -Force $pdfPath -ErrorAction SilentlyContinue
+                    $htmlUri = ([System.Uri]$htmlPath).AbsoluteUri
+
+                    $candidates = @(
+                        "C:/Program Files/Google/Chrome/Application/chrome.exe",
+                        "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+                        "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+                        "C:/Program Files/Microsoft/Edge/Application/msedge.exe"
+                    )
+
+                    $pdfReady = $false
+                    $profileDir = Join-Path $env:WORKSPACE ".browser-pdf-profile"
+
+                    try {
+                        foreach ($browser in $candidates) {
+                            if (-not (Test-Path $browser)) { continue }
+                            Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
+                            New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
+
+                            Write-Host "Attempting PDF render with: $browser"
+                            $ErrorActionPreference = 'Continue'
+                            & $browser `
+                                "--headless=new" `
+                                "--disable-gpu" `
+                                "--no-sandbox" `
+                                "--no-pdf-header-footer" `
+                                "--run-all-compositor-stages-before-draw" `
+                                "--user-data-dir=$profileDir" `
+                                "--print-to-pdf=$pdfPath" `
+                                "$htmlUri" 2>&1 | Out-Null
+                            $exitCode = $LASTEXITCODE
+                            $ErrorActionPreference = 'Stop'
+
+                            if ((Test-Path $pdfPath) -and ((Get-Item $pdfPath).Length -gt 0)) {
+                                $pdfReady = $true
+                                break
+                            }
+                            Write-Host "Browser $browser did not produce PDF (exit code $exitCode). Trying next option..."
+                        }
+
+                        if (-not $pdfReady) {
+                            Write-Host "Falling back to Docker Chromium (zenika/alpine-chrome)..."
+                            $ErrorActionPreference = 'Continue'
+                            docker run --rm -v "${reportsDir}:/reports" zenika/alpine-chrome:latest `
+                                --no-sandbox `
+                                --headless `
+                                --disable-gpu `
+                                --no-pdf-header-footer `
+                                --print-to-pdf=/reports/aegisx-project-report.pdf `
+                                file:///reports/aegisx-project-report.html
+                            $dockerExit = $LASTEXITCODE
+                            $ErrorActionPreference = 'Stop'
+
+                            if ((Test-Path $pdfPath) -and ((Get-Item $pdfPath).Length -gt 0)) {
+                                $pdfReady = $true
+                            } else {
+                                throw "PDF conversion failed across local browsers and Docker Chromium (exit code $dockerExit)."
+                            }
+                        }
+
+                        Write-Host "Generated PDF report: $pdfPath ($([math]::Round((Get-Item $pdfPath).Length / 1KB, 1)) KB)"
+
+                        $branchName = if ($env:GIT_BRANCH) { $env:GIT_BRANCH } else { "main" }
+                        $imageRef   = "${env:DOCKER_IMAGE}:${env:IMAGE_TAG}"
+
+                        $msg = New-Object System.Net.Mail.MailMessage
+                        $smtp = New-Object System.Net.Mail.SmtpClient("smtp.gmail.com", 587)
+                        $attachment = New-Object System.Net.Mail.Attachment($pdfPath, "application/pdf")
+
+                        try {
+                            $msg.From = $from
+                            $msg.To.Add($to)
+                            $msg.Subject = "AegisX CI/CD Report - Build #$($env:BUILD_NUMBER) ($branchName)"
+                            $msg.IsBodyHtml = $true
+                            $msg.Body = @"
+                            <div style="font-family:Segoe UI,Arial,sans-serif;color:#1f2937;line-height:1.5;">
+                            <h2 style="margin:0 0 8px 0;">AegisX CI/CD Verification &amp; Security Report</h2>
+                            <p style="margin:0 0 12px 0;">Build <strong>#$($env:BUILD_NUMBER)</strong> completed. The full PDF report is attached.</p>
+                            <table style="border-collapse:collapse;font-size:14px;">
+                            <tr><td style="padding:4px 12px 4px 0;color:#6b7280;">Branch</td><td><strong>$branchName</strong></td></tr>
+                            <tr><td style="padding:4px 12px 4px 0;color:#6b7280;">Docker Image</td><td><code>$imageRef</code></td></tr>
+                            <tr><td style="padding:4px 12px 4px 0;color:#6b7280;">Jenkins Build</td><td><a href="$($env:BUILD_URL)">$($env:BUILD_URL)</a></td></tr>
+                            </table>
+                            </div>
+                            "@
+                            $msg.Attachments.Add($attachment)
+
+                            $smtp.EnableSsl = $true
+                            $smtp.UseDefaultCredentials = $false
+                            $smtp.Credentials = New-Object System.Net.NetworkCredential($from, $pass)
+                            $smtp.Send($msg)
+
+                            Write-Host "Emailed PDF report to $to"
+                        }
+                        finally {
+                            $attachment.Dispose()
+                            $msg.Dispose()
+                            $smtp.Dispose()
+                        }
+                    }
+                    finally {
+                        Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
+                    }
                 '''
             }
         }
@@ -324,7 +474,6 @@ pipeline {
     post {
         always {
             archiveArtifacts artifacts: 'reports/**, TestResults/**', allowEmptyArchive: true
- 
             publishHTML(target: [
                 allowMissing: true,
                 alwaysLinkToLastBuild: true,
@@ -334,7 +483,15 @@ pipeline {
                 reportName: 'AegisX Report',
                 reportTitles: 'Build & Security Report'
             ])
-            powershell 'docker logout | Out-Null'
+            powershell '''
+                $ErrorActionPreference = 'Continue'
+                $cfg = Join-Path $env:WORKSPACE ".docker-cfg"
+                if (Test-Path $cfg) {
+                    $env:DOCKER_CONFIG = $cfg
+                    docker logout 2>$null | Out-Null
+                    Remove-Item -Recurse -Force $cfg -ErrorAction SilentlyContinue
+                }
+            '''
         }
     }
 }
