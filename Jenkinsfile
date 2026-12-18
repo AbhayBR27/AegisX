@@ -31,11 +31,7 @@ pipeline {
         stage('1. Checkout') {
             steps {
                 checkout scm
-                powershell '''
-                    $ErrorActionPreference = 'Stop'
-                    New-Item -ItemType Directory -Force -Path reports | Out-Null
-                    New-Item -ItemType Directory -Force -Path TestResults | Out-Null
-                '''
+                powershell 'Remove-Item -Recurse -Force reports -ErrorAction SilentlyContinue'
             }
         }
 
@@ -164,7 +160,9 @@ pipeline {
                         "/k:$env:SONAR_PROJECT_KEY",
                         "/d:sonar.host.url=$env:SONAR_HOST_URL",
                         "/d:sonar.token=$env:SONAR_TOKEN",
-                        "/d:sonar.qualitygate.wait=true"
+                        "/d:sonar.qualitygate.wait=true",
+                        "/d:sonar.exclusions=reports/**,TestResults/**",
+                        $covArg
                     )
                     if ($covArg) { $beginArgs += $covArg }
 
