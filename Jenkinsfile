@@ -28,10 +28,14 @@ pipeline {
     }
 
     stages {
+        
         stage('1. Checkout') {
             steps {
                 checkout scm
-                powershell 'Remove-Item -Recurse -Force reports -ErrorAction SilentlyContinue'
+                powershell '''
+                    Remove-Item -Recurse -Force reports -ErrorAction SilentlyContinue
+                    New-Item -ItemType Directory -Force -Path reports | Out-Null
+                '''
             }
         }
 
