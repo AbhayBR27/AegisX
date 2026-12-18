@@ -8,6 +8,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $inv = [System.Globalization.CultureInfo]::InvariantCulture
+$dot = [string][char]0x00B7
 
 function ConvertTo-HtmlEncoded([object]$Value) {
     if ($null -eq $Value) { return "" }
@@ -258,7 +259,7 @@ function Get-TrivySummary([string]$Path, [string]$Label) {
                     $sev = ([string]$v.Severity).ToUpper()
                     if ($counts.ContainsKey($sev)) { $counts[$sev]++ }
                     $items += [pscustomobject]@{
-                        Source   = "$Label · $($r.Target)"
+                        Source   = "$Label $dot $($r.Target)"
                         Id       = [string]$v.VulnerabilityID
                         Package  = "$($v.PkgName) $($v.InstalledVersion)"
                         Fixed    = if ($v.FixedVersion) { [string]$v.FixedVersion } else { "-" }
@@ -387,10 +388,10 @@ $stPush  = if ($scoutDoc -or $sbomDoc) { "pass" } else { "neutral" }
 $stFinal = if ($grypeCrit -gt 0) { "fail" } elseif ($grypeHigh -gt 0 -or $scoutCount -gt 0) { "warn" } elseif ($sbomDoc -or $grypeDoc -or $diveDoc -or $scoutDoc) { "pass" } else { "neutral" }
 
 $sonarSub = if ($sonarStatus -ne "NOT RUN") { "QG: $sonarStatus" } else { "Analysis & Quality Gate" }
-$winSub   = if ($tTotal -gt 0) { "Roslyn · $tPassed/$tTotal Allure" } else { "Roslyn · xUnit · Allure" }
+$winSub   = if ($tTotal -gt 0) { "Roslyn $dot $tPassed/$tTotal Allure" } else { "Roslyn $dot xUnit $dot Allure" }
 
 $pipelineSvg = @"
-<svg class="pipe-svg" viewBox="0 0 1100 326" width="100%" role="img" aria-label="AegisX 11-stage CI/CD DevSecOps pipeline diagram">
+<svg class="pipe-svg" viewBox="0 0 1100 326" width="100%" role="img" aria-label="AegisX 12-stage CI/CD DevSecOps pipeline diagram">
   <defs>
     <marker id="pipe-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
       <path d="M0,0.5 L6.5,3.5 L0,6.5 z" fill="#8C9990"/>
@@ -400,7 +401,7 @@ $pipelineSvg = @"
   <!-- GitHub Actions cloud container -->
   <rect x="330" y="14" width="254" height="156" rx="10" fill="#F4F7F4" stroke="#C7D0C2" stroke-width="1.2" stroke-dasharray="4 3"/>
   <text x="457" y="30" text-anchor="middle" font-size="9.5" font-weight="700" fill="#5C6B61" letter-spacing="0.04em">GITHUB ACTIONS CLOUD (STAGE 3)</text>
-  <text x="457" y="186" text-anchor="middle" font-size="9" fill="#6C7871">Artifacts fetched: allure-results · OpenCover XML · TRX</text>
+  <text x="457" y="186" text-anchor="middle" font-size="9" fill="#6C7871">Artifacts fetched: allure-results &#183; OpenCover XML &#183; TRX</text>
 
   <!-- Row 1 Connectors (left to right) -->
   <line x1="148" y1="92" x2="169" y2="92" stroke="#8C9990" stroke-width="1.4" marker-end="url(#pipe-arrow)"/>
@@ -422,21 +423,21 @@ $pipelineSvg = @"
   <line x1="196" y1="245" x2="175" y2="245" stroke="#8C9990" stroke-width="1.4" marker-end="url(#pipe-arrow)"/>
 
   <!-- Row 1 Nodes -->
-  $(New-PipeNode 16  62 132 60 "TRIGGER"   "GitHub Push"          "AbhayBR27/AegisX"        "pass"     "#pipeline")
-  $(New-PipeNode 170 62 136 60 "STAGE 1-2" "Jenkins Trigger"      "Checkout + Dispatch"     $stJenkins "#pipeline")
-  $(New-PipeNode 344 41 226 52 "LINUX JOB" "ubuntu-latest"        "Gitleaks · Hadolint · Semgrep" $stGhaLin "#pipeline")
-  $(New-PipeNode 344 103 226 52 "WIN JOB"  "windows-latest"       $winSub                   $stGhaWin  "#allure")
-  $(New-PipeNode 612 62 146 60 "STAGE 4"   "SonarQube + QG"       $sonarSub                 $stSonar   "#quality")
-  $(New-PipeNode 780 62 144 60 "STAGE 5"   "Local Security"       "NuGet · Trivy FS"        $stLocal   "#security")
-  $(New-PipeNode 946 62 138 60 "STAGE 6"   "Docker Build"         "Multi-stage Core"        $stBuild   "#container")
+  $(New-PipeNode 16  62 132 60 "TRIGGER"   "GitHub Push"          "AbhayBR27/AegisX"                       "pass"     "#pipeline")
+  $(New-PipeNode 170 62 136 60 "STAGE 1-2" "Jenkins Trigger"      "Checkout + Dispatch"                    $stJenkins "#pipeline")
+  $(New-PipeNode 344 41 226 52 "LINUX JOB" "ubuntu-latest"        "Gitleaks $dot Hadolint $dot Semgrep"    $stGhaLin  "#pipeline")
+  $(New-PipeNode 344 103 226 52 "WIN JOB"  "windows-latest"       $winSub                                  $stGhaWin  "#allure")
+  $(New-PipeNode 612 62 146 60 "STAGE 4"   "SonarQube + QG"       $sonarSub                                $stSonar   "#quality")
+  $(New-PipeNode 780 62 144 60 "STAGE 5"   "Local Security"       "NuGet $dot Trivy FS"                    $stLocal   "#security")
+  $(New-PipeNode 946 62 138 60 "STAGE 6"   "Docker Build"         "Multi-stage Core"                       $stBuild   "#container")
 
   <!-- Row 2 Nodes (right to left) -->
-  $(New-PipeNode 946 214 138 62 "STAGE 7"  "Test in Docker"       "Smoke · Non-Root"        $stTest    "#container")
-  $(New-PipeNode 780 214 144 62 "STAGE 8"  "Pre-Push Gate"        "Trivy Image (C=0)"       $stGate    "#security")
-  $(New-PipeNode 612 214 146 62 "STAGE 9"  "Docker Hub"           "abhaybr/aegisx-backend"  $stPush    "#container")
-  $(New-PipeNode 394 214 196 62 "STAGE 10" "Final Build Analysis" "Scout · Syft · Grype · Dive" $stFinal "#security")
-  $(New-PipeNode 196 214 176 62 "STAGE 11" "Unified Report"       "Allure + Security HTML"  "pass"     "#allure")
-  $(New-PipeNode 16  214 158 62 "DELIVERY" "Jenkins Sidebar"      "HTML Publisher · Archive" $stJenkins "#pipeline")
+  $(New-PipeNode 946 214 138 62 "STAGE 7"  "Test in Docker"       "Smoke $dot Non-Root"                    $stTest    "#container")
+  $(New-PipeNode 780 214 144 62 "STAGE 8"  "Pre-Push Gate"        "Trivy Image (C=0)"                      $stGate    "#security")
+  $(New-PipeNode 612 214 146 62 "STAGE 9"  "Docker Hub"           "abhaybr/aegisx-backend"                 $stPush    "#container")
+  $(New-PipeNode 394 214 196 62 "STAGE 10" "Final Build Analysis" "Scout $dot Syft $dot Grype $dot Dive"   $stFinal   "#security")
+  $(New-PipeNode 196 214 176 62 "STAGE 11" "Unified Report"       "Allure + Security HTML"                 "pass"     "#allure")
+  $(New-PipeNode 16  214 158 62 "STAGE 12 $dot DELIVERY" "PDF Email & Sidebar" "HTML $dot PDF $dot Gmail SMTP" $stJenkins "#diagram")
 
   <!-- Legend -->
   <g transform="translate(16, 304)">
@@ -679,7 +680,7 @@ $html = @"
   <section class="section" id="diagram">
     <div class="section-header">
       <h2><span class="section-num">01</span>End-to-End Pipeline Diagram</h2>
-      <span class="section-sub">Option B flow: GitHub &rarr; Jenkins &rarr; GitHub Actions &rarr; SonarQube &rarr; Security &rarr; Docker &rarr; Docker Hub &rarr; Final Analysis</span>
+      <span class="section-sub">Option B flow: GitHub &rarr; Jenkins &rarr; GitHub Actions &rarr; SonarQube &rarr; Security &rarr; Docker &rarr; Docker Hub &rarr; Final Analysis &rarr; Report &amp; PDF Email</span>
     </div>
     <div class="pipe-wrap">
       $pipelineSvg
@@ -778,7 +779,7 @@ $html = @"
     <pre class="code-block">$(ConvertTo-HtmlEncoded $nugetText)</pre>
   </section>
 
-  <footer class="footer">AegisX CI/CD Pipeline &middot; Self-contained zero-JS report &middot; Generated by Jenkins</footer>
+  <footer class="footer">AegisX CI/CD Pipeline &middot; Self-contained zero-JS report &middot; Generated &amp; Emailed as PDF by Jenkins</footer>
 </main>
 </body>
 </html>
