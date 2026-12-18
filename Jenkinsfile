@@ -257,13 +257,20 @@ pipeline {
             steps {
                 powershell '''
                     $ErrorActionPreference = 'Stop'
-                    $env:DOCKERHUB_PSW | docker login -u "$env:DOCKERHUB_USR" --password-stdin
-                    if ($LASTEXITCODE -ne 0) { throw "Docker Hub login failed." }
+                    if ([string]::IsNullOrWhiteSpace($env:DOCKERHUB_USR) -or [string]::IsNullOrWhiteSpace($env:DOCKERHUB_PSW)) {
+                        throw "dockerhub-creds must be a 'Username with password' credential with both Username and Password set."
+                    }
 
-                    docker push "${env:DOCKER_IMAGE}:${env:IMAGE_TAG}"
+                    $ErrorActionPreference = 'Continue'
+                    $env:DOCKERHUB_PSW | docker login --username "$env:DOCKERHUB_USR" --password-stdin
+                    $loginExit = $LASTEXITCODE
+                    $ErrorActionPreference = 'Stop'
+                    if ($loginExit -ne 0) { throw "Docker Hub login failed." }
+
+                    docker push "$env:DOCKER_IMAGE:$env:IMAGE_TAG"
                     if ($LASTEXITCODE -ne 0) { throw "Failed to push tag $env:IMAGE_TAG" }
 
-                    docker push "${env:DOCKER_IMAGE}:latest"
+                    docker push "$env:DOCKER_IMAGE:latest"
                     if ($LASTEXITCODE -ne 0) { throw "Failed to push latest tag" }
                 '''
             }
