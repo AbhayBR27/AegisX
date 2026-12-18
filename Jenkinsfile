@@ -28,7 +28,7 @@ pipeline {
     }
 
     stages {
-        
+
         stage('1. Checkout') {
             steps {
                 checkout scm
@@ -165,10 +165,11 @@ pipeline {
                         "/d:sonar.host.url=$env:SONAR_HOST_URL",
                         "/d:sonar.token=$env:SONAR_TOKEN",
                         "/d:sonar.qualitygate.wait=true",
-                        "/d:sonar.exclusions=reports/**,TestResults/**",
-                        $covArg
+                        "/d:sonar.exclusions=reports/**,TestResults/**"
                     )
-                    if ($covArg) { $beginArgs += $covArg }
+                    if ($covCount -gt 0) {
+                        $beginArgs += $covArg
+                    }
 
                     & dotnet @beginArgs
                     if ($LASTEXITCODE -ne 0) { throw "dotnet sonarscanner begin failed." }
